@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { copyFileSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, readFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import os from "node:os"
 import path from "node:path"
@@ -14,6 +14,7 @@ const config = path.join(root, "config", "opencode")
 mkdirSync(path.join(config, "plugins"), { recursive: true })
 mkdirSync(project)
 const pluginSource = readFileSync(fileURLToPath(new URL("./plugins/d3-auto.ts", import.meta.url)), "utf8")
+const managedSources = process.argv.slice(3)
 // Create a writable destination directory rather than copying a read-only Nix store directory.
 mkdirSync(path.join(config, "d3-selector"))
 for (const file of ["policy.ts", "transport.ts"]) {
@@ -74,6 +75,61 @@ try {
     XDG_CONFIG_HOME: path.join(root, "config"), XDG_DATA_HOME: path.join(root, "data"),
     XDG_STATE_HOME: path.join(root, "state"), XDG_CACHE_HOME: path.join(root, "cache"),
     OPENCODE_CONFIG_DIR: config, OPENCODE_DISABLE_MODELS_FETCH: "true", OPENCODE_PASSWORD: "fixture-only",
+  }
+  if (managedSources.length) {
+    assert.equal(managedSources.length, 3)
+    for (const [source, destination] of managedSources.map((source, i) => [source,
+      ["plugins/d3-auto.ts", "d3-selector/policy.ts", "d3-selector/transport.ts"][i]])) {
+      rmSync(path.join(config, destination))
+      symlinkSync(source, path.join(config, destination))
+    }
+    const child = spawn(binary, ["serve", "--stdio", "--hostname", "127.0.0.1", "--port", "0"], {
+      cwd: project, env, stdio: ["pipe", "pipe", "pipe"],
+    })
+    const closed = new Promise(resolve => child.once("close", resolve))
+    try {
+      const url = await new Promise((resolve, reject) => {
+        let output = ""
+        const timer = setTimeout(() => reject(new Error("managed server startup timed out")), 15000)
+        child.once("error", reject)
+        child.once("close", code => reject(new Error(`managed server exited ${code}`)))
+        child.stdout.on("data", chunk => {
+          output += chunk
+          for (const line of output.split("\n")) {
+            try {
+              const candidate = new URL(JSON.parse(line).url)
+              if (candidate.hostname === "127.0.0.1" && candidate.port) {
+                clearTimeout(timer)
+                resolve(candidate.origin)
+                return
+              }
+            } catch {}
+          }
+        })
+      })
+      const response = await fetch(`${url}/api/model?location[directory]=${encodeURIComponent(project)}`, {
+        headers: { authorization: `Basic ${Buffer.from("opencode:fixture-only").toString("base64")}` },
+        signal: AbortSignal.timeout(15000),
+      })
+      const text = await response.text()
+      assert(response.ok, `managed catalog: ${response.status} ${text}`)
+      const models = JSON.parse(text).data
+      assert(models.some(model => model.providerID === "openai" && model.id === "auto"), text)
+      console.log("PASS managed symlink catalog: openai/auto")
+    } finally {
+      child.stdin.end()
+      const timer = setTimeout(() => child.kill("SIGKILL"), 5000)
+      await closed
+      clearTimeout(timer)
+    }
+    for (const destination of ["plugins/d3-auto.ts", "d3-selector/policy.ts", "d3-selector/transport.ts"]) {
+      rmSync(path.join(config, destination))
+    }
+    for (const file of ["policy.ts", "transport.ts"]) {
+      copyFileSync(new URL(`./d3-selector/${file}`, import.meta.url), path.join(config, "d3-selector", file))
+    }
+    writeFileSync(path.join(config, "plugins/d3-auto.ts"),
+      pluginSource.replace("export default createD3Auto()", `export default createD3Auto(${classifier.address().port})`))
   }
   async function run(model, prompt) {
     classifierRequests = []

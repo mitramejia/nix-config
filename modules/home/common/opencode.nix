@@ -639,9 +639,11 @@ in {
           "plugins/rtk.ts" = ./opencode/plugins/rtk.ts;
           "plugins/browserstack-env.ts" = ./opencode/plugins/browserstack-env.ts;
           "plugins/github-gh-auth.ts" = ./opencode/plugins/github-gh-auth.ts;
-          "plugins/d3-auto.ts" = ./opencode/plugins/d3-auto.ts;
-          "d3-selector/policy.ts" = ./opencode/d3-selector/policy.ts;
-          "d3-selector/transport.ts" = ./opencode/d3-selector/transport.ts;
+          # Keep the entrypoint and its relative imports in one store tree:
+          # Bun resolves imports from the symlink's real path.
+          "plugins/d3-auto.ts" = "${./opencode}/plugins/d3-auto.ts";
+          "d3-selector/policy.ts" = "${./opencode}/d3-selector/policy.ts";
+          "d3-selector/transport.ts" = "${./opencode}/d3-selector/transport.ts";
           "plugins/herdr-agent-state/tui.ts" = ./opencode/plugins/herdr-agent-state/tui.ts;
         });
 

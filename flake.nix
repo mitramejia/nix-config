@@ -246,9 +246,12 @@
       name = "opencode-auto-e2e-runner";
       runtimeInputs = [linuxValidationPkgs.git];
       text = ''
-        export D3_AUTO_ACCEPTANCE=1
+                export D3_AUTO_ACCEPTANCE=1
         exec ${linuxValidationPkgs.nodejs}/bin/node ${openCodeFixtures}/d3-auto.acceptance.mjs \
-          ${openCodePackage}/bin/opencode
+          ${openCodePackage}/bin/opencode \
+          ${nixosHome.xdg.configFile."opencode/plugins/d3-auto.ts".source} \
+          ${nixosHome.xdg.configFile."opencode/d3-selector/policy.ts".source} \
+          ${nixosHome.xdg.configFile."opencode/d3-selector/transport.ts".source}
       '';
     };
     validators = forSupportedSystems (system: let

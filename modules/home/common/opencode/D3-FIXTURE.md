@@ -24,8 +24,11 @@ For manual debugging against a different installed OpenCode binary:
 D3_AUTO_ACCEPTANCE=1 node modules/home/common/opencode/d3-auto.acceptance.mjs "$(command -v opencode)"
 ```
 
-It creates a disposable project, config and data directory, loads the source
-plugin, and injects a synthetic classifier on an ephemeral loopback port.
+The release runner first installs the actual Home Manager source paths as
+symlinks in a disposable config and checks that the model catalog contains
+`openai/auto`. It then loads a writable copy of the plugin and injects a
+synthetic classifier on an ephemeral loopback port. The manual command above
+only runs the latter routing checks.
 The production plugin still uses `127.0.0.1:8000`; the fixture neither contacts
 nor stops an existing service there.
 A synthetic OpenAI endpoint records the actual outbound model and prompt, then
