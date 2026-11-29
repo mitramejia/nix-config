@@ -65,7 +65,8 @@ in {
       scmpuff070
       act
       actionlint
-      devenv
+      # Stable still ships devenv 2.1; use unstable for the 2.4 release.
+      unstablePkgs.devenv
       just
       docker-compose
       lmstudio

@@ -4,7 +4,6 @@
   ...
 }: {
   home.packages = with pkgs; [
-    devenv
     nil
     gcc
     btop
