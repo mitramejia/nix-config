@@ -8,15 +8,14 @@
   };
 
   assertions = [
-    # Leave the model unset so OpenCode's default applies; agents pin their own.
     {
       assertion = let
         intent = config.private.openCodeMutableConfigIntent;
       in
-        !((builtins.elemAt intent 0).seed ? model)
-        && (builtins.elemAt intent 0).seed.permission == "allow"
+        (builtins.elemAt intent 0).seed.permission
+        == "allow"
         && (builtins.elemAt intent 1).seed.keybinds.leader == "ctrl+x";
-      message = "Darwin OpenCode policy must leave the model to OpenCode and retain its permission and CLI settings.";
+      message = "Darwin OpenCode policy must retain its permission and CLI settings.";
     }
   ];
 }

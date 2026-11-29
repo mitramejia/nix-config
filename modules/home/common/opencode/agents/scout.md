@@ -1,7 +1,6 @@
 ---
 description: Answers narrow codebase or external metrics research questions
 mode: subagent
-model: openai/gpt-6-luna
 permissions:
   - action: "*"
     resource: "*"

@@ -1,0 +1,35 @@
+# D3 Auto installed-binary fixture
+
+Run the Linux x86-64 release gate from the repository root, without activating
+the configuration:
+
+```sh
+bash modules/home/common/opencode/d3-release-gate.sh
+```
+
+CI runs this same command. It must pass both phases in order:
+
+1. `nix build --no-link --no-update-lock-file -L .#checks.x86_64-linux.opencode-auto-e2e`
+   builds the pinned OpenCode runner and checks the local plugins, selector and
+   launcher under normal Nix sandboxing. Despite the check's historical name,
+   a successful build (including via `nix flake check`) does not run the fixture.
+2. `nix run --no-update-lock-file .#opencode-auto-e2e-runner` runs the bundled
+   fixture with the same pinned OpenCode package and Node, outside the Nix
+   builder. The fixture needs access to loopback; no sandbox setting changes
+   are required.
+
+For manual debugging against a different installed OpenCode binary:
+
+```sh
+D3_AUTO_ACCEPTANCE=1 node modules/home/common/opencode/d3-auto.acceptance.mjs "$(command -v opencode)"
+```
+
+It creates a disposable project, config and data directory, loads the source
+plugin, and injects a synthetic classifier on an ephemeral loopback port.
+The production plugin still uses `127.0.0.1:8000`; the fixture neither contacts
+nor stops an existing service there.
+A synthetic OpenAI endpoint records the actual outbound model and prompt, then
+intentionally rejects inference. The fixture checks catalog selection of Luna with high reasoning effort, malformed
+classifier identity → Terra, direct Terra → classifier bypass, and synthetic wakes. It uses no
+real credentials or model inference and does not validate real D3 weights or
+provider responses. Temporary files are removed on normal exit.

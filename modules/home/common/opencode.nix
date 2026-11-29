@@ -10,7 +10,6 @@
     ---
     description: ${builtins.toJSON prReviewer.description}
     mode: subagent
-    model: openai/${prReviewer.model}#${prReviewer.model_reasoning_effort}
     permissions:
       - action: "*"
         resource: "*"
@@ -40,6 +39,13 @@
       exec headroom wrap opencode --port 18788 -- "$@"
     '';
   };
+  # Use an explicitly provisioned Python environment; never download model data.
+  d3ServerLauncher = pkgs.writeShellApplication {
+    name = "opencode-d3-server";
+    text = ''
+      exec "''${D3_PYTHON:-python3}" ${./opencode/d3-server/launcher.py} "$@"
+    '';
+  };
   opencodePackage = upstreamPackage.overrideAttrs (old: {
     passthru =
       (old.passthru or {})
@@ -53,13 +59,16 @@
       nativeBuildInputs = [unstablePkgs.bun config.private.rtkPackage];
     } ''
         cp -R ${./opencode/plugins} plugins
+        cp -R ${./opencode/d3-selector} d3-selector
+        cp ${./opencode/d3-selector.test.ts} d3-selector.test.ts
         cp ${./opencode/plugins.test.ts} plugins.test.ts
-      bun test plugins.test.ts
+      bun test plugins.test.ts d3-selector.test.ts
       mkdir upstream
       cp -R ${upstreamPackage.src}/packages upstream/packages
       chmod -R u+w upstream/packages
       cp -R ${upstreamPackage.node_modules}/. upstream/
       cp -R ${./opencode/plugins} upstream/packages/plugin/check-plugins
+      cp -R ${./opencode/d3-selector} upstream/packages/plugin/d3-selector
       cp ${pkgs.writeText "opencode-local-plugin-tsconfig.json" (builtins.toJSON {
         compilerOptions = {
           target = "ESNext";
@@ -71,7 +80,7 @@
           skipLibCheck = true;
           noEmit = true;
         };
-        include = ["check-plugins/**/*.ts"];
+        include = ["check-plugins/**/*.ts" "d3-selector/**/*.ts"];
       })} upstream/packages/plugin/check-tsconfig.json
         set -- upstream/packages/plugin/node_modules/typescript/bin/tsc*
       test "$#" -eq 1
@@ -86,10 +95,15 @@
     mode = "system";
   };
   platform = config.private.openCodeMutableConfigPlatform;
+  d3Alias = {
+    modelID = "gpt-6.1-terra";
+    name = "D3 Auto";
+  };
   openCodeSeed =
     {
       "$schema" = "https://opencode.ai/config.json";
       default_agent = "planner";
+      model = "openai/auto";
       plugins = platform.opencode.plugins;
       mcp = mcpServers;
     }
@@ -101,12 +115,11 @@
     {
       name = "opencode.json";
       plugins = platform.opencode.plugins;
-      # Keep the primary agent consistent for existing configs, not just new seeds.
-      forceKeys = {inherit (openCodeSeed) default_agent;};
-      # Models earlier generations seeded; drop them so OpenCode's own default applies.
-      removeModels = ["gpt-5.4" "openai/gpt-5.4" "openai/gpt-5.6-sol"];
+      # Reconcile shared defaults for existing configs as well as new seeds.
+      forceKeys = {inherit (openCodeSeed) default_agent model;};
       removeMcpServers = ["statsig" "openaiDeveloperDocs" "sequential-thinking"];
       seed = openCodeSeed;
+      inherit d3Alias;
     }
     {
       name = "cli.json";
@@ -199,8 +212,18 @@
         }
       }
       config.$schema = entry.seed.$schema;
-      Object.assign(config, entry.forceKeys ?? {});
-      if ((entry.removeModels ?? []).includes(config.model)) delete config.model;
+    Object.assign(config, entry.forceKeys ?? {});
+       // Remove only the exact alias previously managed here; retain custom models
+       // and provider settings, including the legacy singular provider shape.
+       const openai = config.providers?.openai;
+       const alias = openai?.models?.["d3-auto"];
+       if (entry.d3Alias && alias && Object.keys(alias).length === 2 &&
+           alias.modelID === entry.d3Alias.modelID && alias.name === entry.d3Alias.name) {
+         delete openai.models["d3-auto"];
+         if (!Object.keys(openai.models).length) delete openai.models;
+         if (!Object.keys(openai).length) delete config.providers.openai;
+         if (!Object.keys(config.providers).length) delete config.providers;
+       }
       delete config.plugin;
       const removed = new Set(entry.removePlugins ?? []);
       const replacedPrefixes = entry.replacePluginPrefixes ?? [];
@@ -284,9 +307,11 @@
               const fs = require("fs");
               const intent = JSON.parse(fs.readFileSync("${mutableConfigIntentFile}"));
               const opencode = JSON.parse(fs.readFileSync("fixture/opencode.json"));
-               const tui = JSON.parse(fs.readFileSync("fixture/cli.json"));
+              const tui = JSON.parse(fs.readFileSync("fixture/cli.json"));
               assert.deepEqual(opencode, intent[0].seed);
+              assert.equal(opencode.providers, undefined);
               assert.equal(opencode.default_agent, "planner");
+              assert.equal(opencode.model, "openai/auto");
                assert.deepEqual(tui, intent[1].seed);
                assert.deepEqual(tui.theme, intent[1].forceKeys.theme);
             '
@@ -295,6 +320,7 @@
               fs.writeFileSync("fixture/opencode.json", JSON.stringify({
                 model: "user-model",
                 default_agent: "build",
+                providers: {openai: {models: {"d3-auto": {name: "old"}, custom: {name: "keep"}}}, other: {keep: true}},
                 permission: {"*": "ask"},
                  plugins: [{package: "object-plugin@1", options: {keep: true}}],
                  plugin: [["user-plugin@1", {keep: "tuple"}]],
@@ -344,8 +370,11 @@
               const intent = JSON.parse(fs.readFileSync("${mutableConfigIntentFile}"));
               const opencode = JSON.parse(fs.readFileSync("fixture/opencode.json"));
                const tui = JSON.parse(fs.readFileSync("fixture/cli.json"));
-              assert.equal(opencode.model, "user-model");
+              assert.equal(opencode.model, "openai/auto");
               assert.equal(opencode.default_agent, "planner");
+              assert.deepEqual(opencode.providers.openai.models["d3-auto"], {name: "old"});
+              assert.deepEqual(opencode.providers.openai.models.custom, {name: "keep"});
+              assert.deepEqual(opencode.providers.other, {keep: true});
               assert.deepEqual(opencode.permission, {"*": "ask"});
                assert.deepEqual(opencode.plugins.find((p) => p.package === "user-plugin@1"), {package: "user-plugin@1", options: {keep: "tuple"}});
                assert.deepEqual(opencode.plugins.find((p) => p.package === "object-plugin@1"), {package: "object-plugin@1", options: {keep: true}});
@@ -381,21 +410,40 @@
             ${lib.getExe mutableConfigReconciler} "$fixture" ${mutableConfigIntentFile}
             cmp before-cli.json "$fixture/cli.json"
             cmp before-opencode.json "$fixture/opencode.json"
-            mkdir "$fixture/legacy-model"
-            echo '{"model":"gpt-5.4"}' > "$fixture/legacy-model/opencode.json"
-            ${lib.getExe mutableConfigReconciler} "$fixture/legacy-model" ${mutableConfigIntentFile}
+            mkdir "$fixture/existing-no-model"
+            echo '{"agent":{"planner":{"model":"openai/custom"}},"instructions":["keep.md"]}' > "$fixture/existing-no-model/opencode.json"
+            ${lib.getExe mutableConfigReconciler} "$fixture/existing-no-model" ${mutableConfigIntentFile}
             node -e '
               const assert = require("assert");
-              const opencode = require("./fixture/legacy-model/opencode.json");
-              assert.equal(opencode.model, undefined);
+              const c = require("./fixture/existing-no-model/opencode.json");
+              assert.equal(c.model, "openai/auto");
+              assert.equal(c.agent.planner.model, "openai/custom");
+              assert.deepEqual(c.instructions, ["keep.md"]);
             '
+             mkdir "$fixture/legacy-model"
+            echo '{"model":"gpt-5.4"}' > "$fixture/legacy-model/opencode.json"
+            ${lib.getExe mutableConfigReconciler} "$fixture/legacy-model" ${mutableConfigIntentFile}
+             node -e '
+               const assert = require("assert");
+               const opencode = require("./fixture/legacy-model/opencode.json");
+               assert.equal(opencode.model, "openai/auto");
+             '
+             mkdir "$fixture/managed-alias"
+             echo '{"providers":{"openai":{"models":{"d3-auto":{"modelID":"gpt-6.1-terra","name":"D3 Auto"}}}},"provider":{"openai":{"options":{"baseURL":"keep"},"models":{"legacy":{}}}}}' > "$fixture/managed-alias/opencode.json"
+             ${lib.getExe mutableConfigReconciler} "$fixture/managed-alias" ${mutableConfigIntentFile}
+             node -e '
+               const assert = require("assert");
+               const c = require("./fixture/managed-alias/opencode.json");
+               assert.equal(c.providers, undefined);
+               assert.deepEqual(c.provider.openai, {options: {baseURL: "keep"}, models: {legacy: {}}});
+             '
             mkdir "$fixture/user-model"
             echo '{"model":"anthropic/claude-sonnet-5-5"}' > "$fixture/user-model/opencode.json"
             ${lib.getExe mutableConfigReconciler} "$fixture/user-model" ${mutableConfigIntentFile}
             node -e '
               const assert = require("assert");
               const opencode = require("./fixture/user-model/opencode.json");
-              assert.equal(opencode.model, "anthropic/claude-sonnet-5-5");
+              assert.equal(opencode.model, "openai/auto");
             '
             mkdir "$fixture/disabled"
             node -e '
@@ -574,7 +622,7 @@ in {
       package = opencodePackage;
       enableMcpIntegration = true;
     };
-    home.packages = [launcher];
+    home.packages = [launcher d3ServerLauncher];
 
     xdg.configFile =
       lib.mapAttrs' (name: source: lib.nameValuePair "opencode/${name}" {inherit source;})
@@ -591,6 +639,9 @@ in {
           "plugins/rtk.ts" = ./opencode/plugins/rtk.ts;
           "plugins/browserstack-env.ts" = ./opencode/plugins/browserstack-env.ts;
           "plugins/github-gh-auth.ts" = ./opencode/plugins/github-gh-auth.ts;
+          "plugins/d3-auto.ts" = ./opencode/plugins/d3-auto.ts;
+          "d3-selector/policy.ts" = ./opencode/d3-selector/policy.ts;
+          "d3-selector/transport.ts" = ./opencode/d3-selector/transport.ts;
           "plugins/herdr-agent-state/tui.ts" = ./opencode/plugins/herdr-agent-state/tui.ts;
         });
 

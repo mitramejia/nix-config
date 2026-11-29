@@ -239,6 +239,18 @@
 
     forSupportedSystems = nixpkgs.lib.genAttrs [hosts.nixos.system hosts.macos.system];
     validationPkgs = forSupportedSystems (system: import nixpkgs {inherit system;});
+    linuxValidationPkgs = validationPkgs.${hosts.nixos.system};
+    openCodePackage = nixosHome.programs.opencode.package;
+    openCodeFixtures = ./modules/home/common/opencode;
+    openCodeE2ERunner = linuxValidationPkgs.writeShellApplication {
+      name = "opencode-auto-e2e-runner";
+      runtimeInputs = [linuxValidationPkgs.git];
+      text = ''
+        export D3_AUTO_ACCEPTANCE=1
+        exec ${linuxValidationPkgs.nodejs}/bin/node ${openCodeFixtures}/d3-auto.acceptance.mjs \
+          ${openCodePackage}/bin/opencode
+      '';
+    };
     validators = forSupportedSystems (system: let
       pkgs = validationPkgs.${system};
     in
@@ -283,7 +295,11 @@
       });
   in {
     formatter = forSupportedSystems (system: validationPkgs.${system}.alejandra);
-    packages = forSupportedSystems (system: {validate = validators.${system};});
+    packages = forSupportedSystems (system:
+      {validate = validators.${system};}
+      // nixpkgs.lib.optionalAttrs (system == hosts.nixos.system) {
+        opencode-auto-e2e-runner = openCodeE2ERunner;
+      });
 
     nixosConfigurations.nixos = nixosHost;
 
@@ -294,6 +310,18 @@
       hyprland-workspace-startup-lua = hyprlandWorkspaceStartupCheck;
       mcp-catalog-adapters = nixosHome.private.mcpCatalogAdaptersCheck;
       opencode-mutable-config-nixos = nixosHome.private.openCodeMutableConfigCheck;
+      # Build the runner and its pinned OpenCode package, but run the loopback
+      # fixture only from d3-release-gate.sh, outside the Nix builder.
+      opencode-auto-e2e =
+        linuxValidationPkgs.runCommand "opencode-auto-build-and-unit" {
+          nativeBuildInputs = [linuxValidationPkgs.python3];
+        } ''
+          test -x ${openCodeE2ERunner}/bin/opencode-auto-e2e-runner
+          test -d ${openCodePackage.localPluginsCheck}
+          cd ${openCodeFixtures}/d3-server
+          python3 -B -m unittest -v test_launcher
+          touch "$out"
+        '';
       rtk-global-integration = nixosHome.private.rtkCheck;
       zen-browser-config = nixosHome.private.zenBrowserCheck;
     };
