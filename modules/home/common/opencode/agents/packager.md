@@ -1,7 +1,6 @@
 ---
 description: Packages an app for both hosts from the freshest self-updating Nix or Homebrew source
 mode: subagent
-model: openai/gpt-6.1-terra#medium
 permissions:
   - action: "*"
     resource: "*"

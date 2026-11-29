@@ -1,7 +1,6 @@
 ---
 description: Reviews React Native changes for correctness, CI, and maintainability
 mode: subagent
-model: openai/gpt-6.2-sol
 permissions:
   - action: "*"
     resource: "*"

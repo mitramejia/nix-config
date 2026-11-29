@@ -1,0 +1,65 @@
+# Opt-in local D3 server
+
+`opencode-d3-server` is installed by shared Home Manager on Linux and macOS;
+it does not start automatically or change OpenCode's model. Provision the
+reviewed `vllm-sr/d3-lite` snapshot at revision
+`6c01fba14e74f63b70e1ef442b0b6d1b934339d5` and an appropriate Python environment
+separately. Obtain the snapshot by your own approved process; review its
+executable code and verify provenance and files before running it. Its manifest
+is not independent proof of provenance. Nothing here downloads dependencies
+or weights.
+
+Prepare a Python environment from a reviewed offline wheelhouse. The model
+card specifies `transformers==5.17.0`, torch, torchvision, pillow,
+opencv-python-headless, safetensors and accelerate. Select compatible wheels:
+
+```sh
+python3 -m venv /path/to/d3-venv
+/path/to/d3-venv/bin/pip install --no-index --find-links /path/to/wheelhouse \
+  'transformers==5.17.0' torch torchvision pillow opencv-python-headless safetensors accelerate
+```
+
+The server must be trusted: loopback and its reported model name do not attest
+which weights are loaded or prevent a local process forwarding requests.
+See the [pinned model card](https://huggingface.co/vllm-sr/d3-lite/blob/6c01fba14e74f63b70e1ef442b0b6d1b934339d5/README.md)
+and [server source](https://huggingface.co/vllm-sr/d3-lite/blob/6c01fba14e74f63b70e1ef442b0b6d1b934339d5/d3_server.py).
+
+For example:
+
+```sh
+D3_PYTHON=/path/to/d3-venv/bin/python opencode-d3-server \
+  --snapshot /path/to/reviewed-snapshot
+# Diagnose GPU compatibility without CPU fallback:
+D3_PYTHON=/path/to/d3-venv/bin/python opencode-d3-server \
+  --snapshot /path/to/reviewed-snapshot --strict-gpu
+# Select another visible PyTorch CUDA/ROCm device, or explicitly use cpu/mps:
+D3_PYTHON=/path/to/d3-venv/bin/python opencode-d3-server \
+  --snapshot /path/to/reviewed-snapshot --device cuda:1 --strict-gpu
+```
+
+Auto chooses PyTorch CUDA (including ROCm) first, then native macOS MPS, then
+CPU, and logs the choice. CUDA numbering follows PyTorch visibility settings;
+`--device` can select `cuda:N`, `cuda`, `mps`, or `cpu`. No Docker is used.
+The launcher loads and runs a small text inference before binding. Recognized
+GPU failures at startup cause a diagnostic and CPU retry; `--strict-gpu`
+prevents this, including when no GPU is available. Unrecognized exceptions,
+configuration and bind errors fail instead. Later request failures are reported
+by the upstream HTTP server and do not trigger fallback. The launcher disables
+PyTorch's silent MPS per-operation fallback; strict mode helps find unsupported
+operations, but one warmup does not exercise every possible input.
+
+The pinned runtime loads the backbone in bfloat16 on all devices and uses its
+ROCm-specific fast path only when applicable; MPS uses the plain path. MPS
+bfloat16 support and individual operations depend on macOS/PyTorch/hardware;
+actual macOS hardware has not been validated. CPU fallback may be slow and
+requires a compatible environment; GPU-only optional kernels can prevent it.
+The command uses full upstream manifest verification and checks pinned source
+and manifest hashes before importing. Independently review provenance and all
+executable code: these checks and offline environment variables are not a
+sandbox. For strong offline guarantees use network isolation. The server binds
+only `127.0.0.1` (default port 8000, override with `--port`); it is open to
+local clients unless `DECISION_API_KEY` is set. OpenCode's D3 plugin does not
+send that key. Prompts sent to the server are plaintext on loopback.
+
+Offline tests: `python3 -m unittest discover -s modules/home/common/opencode/d3-server -v`.
+They mock device availability and failures; they do not prove GPU inference.

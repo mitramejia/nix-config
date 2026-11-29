@@ -19,6 +19,38 @@ Other legacy server settings remain intact for upstream's
 V1 compatibility normalizer. User-managed symlinks are never rewritten;
 previous Nix-store links are replaced with mutable files, retaining their data.
 
+## D3 Auto
+
+The shared global default is `openai/auto` (Auto), reconciled for existing
+mutable configs as well as new ones; activation replaces any global model value.
+Project and session model selections can override it. The alias is available
+only when OpenAI and an eligible family model are active; otherwise OpenCode falls back to another
+available text model.
+The server plugin sends the admitted user message text to the
+fixed `127.0.0.1:8000/v1/systemone` D3 classifier and caches its selection for
+that session's turn. It selects the newest standard release in each of Terra,
+Sol, Luna and Astra and their supported reasoning efforts. An explicitly selected supported effort
+takes precedence. Missing text, invalid model responses, errors and the bounded
+5-second deadline fall back to the alias backing model (Terra, otherwise Sol,
+Luna, then Astra); a failed effort selection keeps the model
+without a selected effort. The supplied server launcher prewarms the classifier;
+measured warmed
+RX 9070 GPU decisions took 1.72–1.74 seconds with unoptimized kernels, so the
+former 1.5-second deadline discarded successful GPU decisions. Prompt text is
+sent to that local service; no credentials are read or sent by the plugin.
+Loopback HTTP is plaintext: the
+D3 service is an external process, not started or managed by this configuration.
+The optional shared `opencode-d3-server` command starts it manually; see
+[`d3-server/README.md`](d3-server/README.md) for offline setup and GPU selection.
+
+Routing applies only to primary requests explicitly using this alias, not
+other models or auxiliary requests. A child session with an explicitly pinned
+model bypasses it; a child that itself selects/inherits the alias can route
+independently from its own prompt. This is not a guarantee that every child
+inherits the parent selection. The alias is added to the active model inventory,
+not provider configuration; the reconciler removes only its exact old managed alias.
+If `openai/auto` already exists, it is left untouched and D3 routing is disabled.
+
 ## Shared unstable package
 
 Both hosts use `unstablePkgs.opencode` from the existing `nixpkgs-unstable`
@@ -57,8 +89,8 @@ reference for OpenCode. Requested or complementary mobile-platform reviews and
 release-risk audits use `mobile-reviewer`. Appium E2E runs and repairs use
 `worker` with the existing mobile E2E skills.
 
-Agent files use V2 frontmatter: effort is a model `#variant`, and permissions
-are an ordered `permissions` list. Permissions stay open; only planner and
+Agent files omit model selections so they do not pin a model. Their V2
+frontmatter uses an ordered `permissions` list. Permissions stay open; only planner and
 reviewer roles deny edits. Agents omit `temperature` because GPT-6.2 rejects it.
 
 Following the updated upstream `implement-spec` practice, each implementation
@@ -107,6 +139,9 @@ No plugin SDK dependency is installed into the user's config. OpenCode resolves
 `@opencode-ai/plugin` dependency are intentionally left untouched.
 
 ## Checks (no activation)
+
+For the D3 Auto Linux release gate (sandboxed checks and the pinned binary's
+loopback fixture), see [D3-FIXTURE.md](D3-FIXTURE.md).
 
 ```sh
 nix build --no-link --impure --expr '(builtins.getFlake (toString ./.)).darwinConfigurations.macos.config.home-manager.users.mitramejia.private.openCodeMutableConfigCheck'

@@ -1,7 +1,6 @@
 ---
 description: Rapidly classifies a bug report or task and recommends the next safe step
 mode: subagent
-model: openai/gpt-6-luna
 steps: 8
 permissions:
   - action: "*"
