@@ -65,6 +65,7 @@ in {
       scmpuff070
       act
       actionlint
+      devenv
       just
       docker-compose
       lmstudio
