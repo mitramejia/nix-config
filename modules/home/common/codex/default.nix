@@ -7,7 +7,7 @@
 }: let
   toml = pkgs.formats.toml {};
   home = config.home.homeDirectory;
-  # Follow recent Codex releases as requested.
+  # Stable Codex 0.146.0 lags unstable 0.172.0 on both hosts.
   codexPackage = unstablePkgs.codex;
   mcp = import ../mcp-servers.nix;
   codexMcpServers = import ../codex-mcp-servers.nix {

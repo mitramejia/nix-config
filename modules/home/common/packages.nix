@@ -56,7 +56,7 @@ in {
       # Stable 2.34 lacks Agent Toolkit (introduced in 2.35).
       unstablePkgs.awscli2
 
-      # Follow recent Claude Code releases as requested.
+      # Stable Claude Code 2.1.223 lags unstable 2.1.332 on both hosts.
       unstablePkgs.claude-code
       alejandra
       statix
