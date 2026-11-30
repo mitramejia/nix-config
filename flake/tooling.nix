@@ -18,12 +18,16 @@
     name = "opencode-auto-e2e-runner";
     runtimeInputs = [linuxValidationPkgs.git];
     text = ''
-              export D3_AUTO_ACCEPTANCE=1
-      exec ${linuxValidationPkgs.nodejs}/bin/node ${openCodeFixtures}/d3-auto.acceptance.mjs \
+      export MODEL_ROUTER_ACCEPTANCE=1
+      exec ${linuxValidationPkgs.nodejs}/bin/node ${openCodeFixtures}/model-router/acceptance.mjs \
         ${openCodePackage}/bin/opencode \
-        ${nixosHome.xdg.configFile."opencode/plugins/d3-auto.ts".source} \
-        ${nixosHome.xdg.configFile."opencode/d3-selector/policy.ts".source} \
-        ${nixosHome.xdg.configFile."opencode/d3-selector/transport.ts".source}
+        ${nixosHome.xdg.configFile."opencode/plugins/model-router.ts".source} \
+        ${nixosHome.xdg.configFile."opencode/model-router/config.ts".source} \
+        ${nixosHome.xdg.configFile."opencode/model-router/index.ts".source} \
+        ${nixosHome.xdg.configFile."opencode/model-router/plugin.ts".source} \
+        ${nixosHome.xdg.configFile."opencode/model-router/policy.ts".source} \
+        ${nixosHome.xdg.configFile."opencode/model-router/routing.ts".source} \
+        ${nixosHome.xdg.configFile."opencode/model-router/transport.ts".source}
     '';
   };
   aiToolsCheck = host: home: let
@@ -117,14 +121,14 @@ in {
       hyprland-workspace-startup-lua = hyprlandWorkspaceStartupCheck;
       opencode-mutable-config-nixos = nixosHome.private.openCodeMutableConfigCheck;
       # Build the runner and its pinned OpenCode package, but run the loopback
-      # fixture only from d3-release-gate.sh, outside the Nix builder.
+      # fixture only from model-router/release-gate.sh, outside the Nix builder.
       opencode-auto-e2e =
         linuxValidationPkgs.runCommand "opencode-auto-build-and-unit" {
           nativeBuildInputs = [linuxValidationPkgs.python3];
         } ''
           test -x ${openCodeE2ERunner}/bin/opencode-auto-e2e-runner
           test -d ${openCodePackage.localPluginsCheck}
-          cd ${openCodeFixtures}/d3-server
+          cd ${../modules/home/common/decision-model-server}
           python3 -B -m unittest -v test_launcher
           touch "$out"
         '';

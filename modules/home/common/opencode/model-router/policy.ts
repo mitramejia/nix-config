@@ -21,45 +21,44 @@ export type CatalogModel = Readonly<{
 
 export type Decision = Readonly<{ model: string; effort?: string }> | undefined
 
-export function candidates(models: readonly CatalogModel[], includeOlder = false): Candidate[] {
-  const families = ["terra", "sol", "luna", "astra"] as const
-  const latest = new Map<string, { model: CatalogModel; version: number[] }>()
+export function candidates(models: readonly CatalogModel[], includeOlder = false, provider: "openai" | "anthropic" = "openai"): Candidate[] {
+  const families = provider === "openai" ? ["terra", "sol", "luna", "astra"] : ["opus", "sonnet", "haiku", "fable"]
+  const latest = new Map<string, { candidate: Candidate; version: number[] }>()
   const eligible: Candidate[] = []
   for (const model of models
-    .filter((model) => model.providerID === "openai" && model.enabled &&
+    .filter((model) => model.providerID === provider && model.enabled &&
       model.id === model.modelID && model.id !== "auto" && model.id !== "d3-auto" &&
       (model.type === undefined || model.type === "chat") &&
       (model.status === undefined || model.status === "active") && model.capabilities.tools &&
       model.capabilities.input.includes("text") && model.capabilities.output.includes("text"))) {
     // Exact standard release IDs only: no dated snapshots, aliases or specialist suffixes.
-    const match = /^gpt-(\d+(?:\.\d+)*)-(terra|sol|luna|astra)$/.exec(model.id)
+    const match = provider === "openai"
+      ? /^gpt-(\d+(?:\.\d+)*)-(terra|sol|luna|astra)$/.exec(model.id)
+      : /^claude-(opus|sonnet|haiku|fable)-(\d+(?:-\d+)*)$/.exec(model.id)
     if (!match) continue
-    eligible.push({
+    const family = provider === "openai" ? match[2] : match[1]
+    const version = (provider === "openai" ? match[1] : match[2]).split(provider === "openai" ? "." : "-").map(Number)
+    // Dated Anthropic snapshots are not standard release IDs.
+    if (provider === "anthropic" && (version.length > 2 || version.some((part) => part >= 100))) continue
+    const candidate: Candidate = {
       id: model.id, name: model.name,
       cost: model.cost?.find((item) => item.tier === undefined && Number.isFinite(item.input) && Number.isFinite(item.output) && item.input >= 0 && item.output >= 0),
       efforts: [...new Set(model.variants
-        .filter((variant) => typeof variant.settings?.reasoningEffort === "string")
+        .filter((variant) => typeof variant.settings?.[provider === "openai" ? "reasoningEffort" : "effort"] === "string")
         .map((variant) => variant.id))],
-    })
-    const version = match[1].split(".").map(Number)
-    const previous = latest.get(match[2])
+    }
+    eligible.push(candidate)
+    const previous = latest.get(family)
     const compare = previous && Array.from({ length: Math.max(version.length, previous.version.length) },
       (_, i) => (version[i] ?? 0) - (previous.version[i] ?? 0)).find((n) => n !== 0)
-    if (!previous || (compare ?? 0) > 0 || (compare === undefined && model.id < previous.model.id)) {
-      latest.set(match[2], { model, version })
+    if (!previous || (compare ?? 0) > 0 || (compare === undefined && model.id < previous.candidate.id)) {
+      latest.set(family, { candidate, version })
     }
   }
   if (includeOlder) return eligible
   return families.flatMap((family) => {
-    const model = latest.get(family)?.model
-    return model ? [{
-      id: model.id,
-      name: model.name,
-      cost: model.cost?.find((item) => item.tier === undefined && Number.isFinite(item.input) && Number.isFinite(item.output) && item.input >= 0 && item.output >= 0),
-      efforts: [...new Set(model.variants
-        .filter((variant) => typeof variant.settings?.reasoningEffort === "string")
-        .map((variant) => variant.id))],
-    }] : []
+    const candidate = latest.get(family)?.candidate
+    return candidate ? [candidate] : []
   })
 }
 

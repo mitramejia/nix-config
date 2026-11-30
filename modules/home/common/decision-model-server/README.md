@@ -1,7 +1,11 @@
-# Opt-in local D3 server
+# Opt-in local decision model server
 
-`opencode-d3-server` is installed by shared Home Manager on Linux and macOS;
-it does not start automatically or change OpenCode's model. Provision the
+`decision-model-server` is installed by shared Home Manager on Linux
+and macOS; `opencode-decision-model-server` and `opencode-d3-server` remain
+equivalent compatibility aliases.
+It does not start automatically or change OpenCode's model. The only
+implementation today is the D3 adapter in `d3_adapter.py`; the neutral command
+is not a general model selector. Provision the
 reviewed `vllm-sr/d3-lite` snapshot at revision
 `6c01fba14e74f63b70e1ef442b0b6d1b934339d5` and an appropriate Python environment
 separately. Obtain the snapshot by your own approved process; review its
@@ -27,19 +31,27 @@ and [server source](https://huggingface.co/vllm-sr/d3-lite/blob/6c01fba14e74f63b
 For example:
 
 ```sh
-D3_PYTHON=/path/to/d3-venv/bin/python opencode-d3-server \
+D3_PYTHON=/path/to/d3-venv/bin/python decision-model-server \
   --snapshot /path/to/reviewed-snapshot
 # Diagnose GPU compatibility without CPU fallback:
-D3_PYTHON=/path/to/d3-venv/bin/python opencode-d3-server \
+D3_PYTHON=/path/to/d3-venv/bin/python decision-model-server \
   --snapshot /path/to/reviewed-snapshot --strict-gpu
 # Select another visible PyTorch CUDA/ROCm device, or explicitly use cpu/mps:
-D3_PYTHON=/path/to/d3-venv/bin/python opencode-d3-server \
+D3_PYTHON=/path/to/d3-venv/bin/python decision-model-server \
   --snapshot /path/to/reviewed-snapshot --device cuda:1 --strict-gpu
 ```
 
 Auto chooses PyTorch CUDA (including ROCm) first, then native macOS MPS, then
 CPU, and logs the choice. CUDA numbering follows PyTorch visibility settings;
 `--device` can select `cuda:N`, `cuda`, `mps`, or `cpu`. No Docker is used.
+Server defaults live in `config.py`: automatic device selection, port 8000,
+and non-strict GPU operation. `--snapshot` is required; `--device`, `--port`
+and `--strict-gpu` override those defaults. `D3_PYTHON` selects the provisioned
+interpreter in the shell launcher, and `DECISION_API_KEY` supplies an optional
+runtime secret (never put its value in config). Clients must configure a
+matching port and model identity.
+Loopback binding, offline environment settings, snapshot pins and verification,
+and the response contract are security/protocol invariants, not tunable defaults.
 The launcher loads and runs a small text inference before binding. Recognized
 GPU failures at startup cause a diagnostic and CPU retry; `--strict-gpu`
 prevents this, including when no GPU is available. Unrecognized exceptions,
@@ -58,8 +70,17 @@ and manifest hashes before importing. Independently review provenance and all
 executable code: these checks and offline environment variables are not a
 sandbox. For strong offline guarantees use network isolation. The server binds
 only `127.0.0.1` (default port 8000, override with `--port`); it is open to
-local clients unless `DECISION_API_KEY` is set. OpenCode's D3 plugin does not
-send that key. Prompts sent to the server are plaintext on loopback.
+local clients unless `DECISION_API_KEY` is set. Prompts sent to the server are
+plaintext on loopback.
 
-Offline tests: `python3 -m unittest discover -s modules/home/common/opencode/d3-server -v`.
+Offline tests: `python3 -m unittest discover -s modules/home/common/decision-model-server -v`.
 They mock device availability and failures; they do not prove GPU inference.
+
+## Client contract
+
+For choice requests, clients can send JSON to `POST /v1/systemone` on loopback
+with `model`, `state`, and a `questions.route` choice question containing
+option criteria. A successful response identifies the model and includes
+`answers.route` with `type: "choice"` and an offered option key. The model
+identity is `vllm-sr/d3-lite`. This describes the supported integration subset,
+not all of the upstream D3 API; the launcher does not select arbitrary models.

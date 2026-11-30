@@ -1,0 +1,145 @@
+const fs = require("fs");
+const path = require("path");
+const [configDir, intentPath] = process.argv.slice(2);
+const intent = JSON.parse(fs.readFileSync(intentPath, "utf8"));
+const write = (configPath, value) => fs.writeFileSync(configPath, JSON.stringify(value, null, 2) + "\n", {mode: 0o644});
+// Reuse the pinned release's exact V1 command names, not guessed renames.
+const keybindSource = fs.readFileSync("@UPSTREAM_SOURCE@/packages/tui/src/config/v1/keybind.ts", "utf8");
+const commandMap = Object.fromEntries([...keybindSource.split("export const CommandMap = {")[1].split("} satisfies")[0].matchAll(/(\w+): "([^"]+)"/g)].map((match) => [match[1], match[2]]));
+const normalize = (plugin) => Array.isArray(plugin) && typeof plugin[0] === "string" && plugin.length === 2
+  ? {package: plugin[0], options: plugin[1]} : plugin;
+const nameOf = (plugin) => typeof plugin === "string" ? plugin : plugin?.package;
+const appendAbsent = (current, plugins) => {
+  const present = new Set(current.map((plugin) => nameOf(plugin)?.replace(/^-/, "")));
+  for (const plugin of plugins) {
+    const name = nameOf(plugin)?.replace(/^-/, "");
+    if (name === undefined || !present.has(name)) current.push(plugin);
+  }
+};
+const pluginsOf = (config) => {
+  const current = (Array.isArray(config.plugins) ? config.plugins : []).map(normalize);
+  appendAbsent(current, (Array.isArray(config.plugin) ? config.plugin : []).map(normalize));
+  return current;
+};
+
+for (const entry of intent) {
+  const configPath = path.join(configDir, entry.name);
+  let stats;
+  let previous;
+  try {
+    stats = fs.lstatSync(configPath);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+
+  if (stats?.isSymbolicLink()) {
+    const target = path.resolve(path.dirname(configPath), fs.readlinkSync(configPath));
+    if (!target.startsWith("/nix/store/")) {
+      console.error("Leaving user-managed OpenCode config symlink " + configPath + " unchanged");
+      continue;
+    }
+    console.error("Replacing previous Home Manager symlink at " + configPath + " with a mutable file");
+    if (fs.existsSync(configPath)) previous = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    fs.unlinkSync(configPath);
+    stats = undefined;
+  }
+
+  const config = stats ? JSON.parse(fs.readFileSync(configPath, "utf8")) : previous ?? {...entry.seed};
+  let current = stats || previous ? pluginsOf(config) : [];
+  if (entry.name === "cli.json") {
+    const legacyPath = path.join(configDir, "tui.json");
+    if (fs.existsSync(legacyPath)) {
+      const legacy = JSON.parse(fs.readFileSync(legacyPath, "utf8"));
+      appendAbsent(current, [...pluginsOf(legacy), ...Object.entries(legacy.plugin_enabled ?? {}).map(([name, enabled]) => enabled ? name : "-" + name)]);
+      // These are the file-backed preferences in upstream migrateV1;
+      // state/kv.json remains owned by OpenCode, not Home Manager.
+      const preferences = {
+        ...Object.fromEntries(["mouse", "cursor", "attention"].filter((name) => name in legacy).map((name) => [name, legacy[name]])),
+        ...(legacy.theme === undefined ? {} : {theme: typeof legacy.theme === "string" ? {name: legacy.theme} : legacy.theme}),
+        ...(legacy.leader_timeout === undefined ? {} : {leader: {timeout: legacy.leader_timeout}}),
+        ...(legacy.scroll_speed === undefined && legacy.scroll_acceleration?.enabled === undefined ? {} : {scroll: {
+          ...(legacy.scroll_speed === undefined ? {} : {speed: legacy.scroll_speed}),
+          ...(legacy.scroll_acceleration?.enabled === undefined ? {} : {acceleration: legacy.scroll_acceleration.enabled})
+        }}),
+        ...(legacy.diff_style !== "stacked" ? {} : {diffs: {view: "unified"}})
+      };
+      for (const [name, value] of Object.entries(preferences)) {
+        if (config[name] === undefined) config[name] = value;
+        else if (value && typeof value === "object" && !Array.isArray(value)) config[name] = {...value, ...config[name]};
+      }
+      const keybinds = Object.fromEntries(Object.entries(legacy.keybinds ?? {}).map(([name, value]) => [commandMap[name] ?? name, value]));
+      config.keybinds = {...entry.seed.keybinds, ...keybinds, ...(stats || previous ? config.keybinds : {})};
+      // Keep the legacy file untouched as a backup; CLI preferences win.
+    }
+  }
+  config.$schema = entry.seed.$schema;
+Object.assign(config, entry.forceKeys ?? {});
+   // Remove only the exact alias previously managed here; retain custom models
+   // and provider settings, including the legacy singular provider shape.
+   const openai = config.providers?.openai;
+   const alias = openai?.models?.["d3-auto"];
+   if (entry.legacyRouterAlias && alias && Object.keys(alias).length === 2 &&
+       alias.modelID === entry.legacyRouterAlias.modelID && alias.name === entry.legacyRouterAlias.name) {
+     delete openai.models["d3-auto"];
+     if (!Object.keys(openai.models).length) delete openai.models;
+     if (!Object.keys(openai).length) delete config.providers.openai;
+     if (!Object.keys(config.providers).length) delete config.providers;
+   }
+  delete config.plugin;
+  const removed = new Set(entry.removePlugins ?? []);
+  const replacedPrefixes = entry.replacePluginPrefixes ?? [];
+  const isReplaced = (plugin) => replacedPrefixes.some((prefix) => nameOf(plugin)?.replace(/^-/, "").startsWith(prefix));
+  const currentMcp = config.mcp ?? {};
+  const desiredMcp = entry.seed.mcp ?? {};
+
+  const present = new Set();
+  const retained = current.map((plugin) => {
+    if (!isReplaced(plugin)) return plugin;
+    const replacement = entry.plugins.find((desired) => replacedPrefixes.some((prefix) => nameOf(desired).startsWith(prefix)));
+    if (!replacement) return plugin;
+    const name = (nameOf(plugin).startsWith("-") ? "-" : "") + nameOf(replacement);
+    return typeof plugin === "string" ? name : {...plugin, package: name};
+  }).filter((plugin) => {
+    const name = nameOf(plugin);
+    if (removed.has(name?.replace(/^-/, ""))) return false;
+    if (name === undefined) return true;
+    // Collapse superseded VimCode pins only, not arbitrary user entries.
+    if (isReplaced(plugin) && present.has(name.replace(/^-/, ""))) return false;
+    present.add(name.replace(/^-/, ""));
+    return true;
+  });
+  config.plugins = [...retained, ...entry.plugins.filter((plugin) => !present.has(nameOf(plugin)))];
+  if (entry.seed.mcp) config.mcp = {...desiredMcp, ...currentMcp};
+  for (const [name, server] of Object.entries(desiredMcp)) {
+    if (server.type === "local" && currentMcp[name]?.type == null) {
+      config.mcp[name] = {...server, ...currentMcp[name]};
+    }
+  }
+  // Remove retired servers from both V1 and V2 shapes without touching
+  // other servers, MCP preferences, or their authentication settings.
+  for (const name of entry.removeMcpServers ?? []) {
+    if (config.mcp) delete config.mcp[name];
+    if (config.mcp?.servers) delete config.mcp.servers[name];
+  }
+  fs.mkdirSync(configDir, {recursive: true});
+  write(configPath, config);
+}
+
+// Herdr V1 installed this server plugin imperatively. The V2 TUI
+// replacement lives in plugins/herdr-agent-state/tui.ts; leaving the old
+// file in the discovery directory causes missing-default-export errors.
+const legacyPlugin = path.join(configDir, "plugins/herdr-agent-state.js");
+let legacyStats;
+try {
+  legacyStats = fs.lstatSync(legacyPlugin);
+} catch (error) {
+  if (error.code !== "ENOENT") throw error;
+}
+// Do not follow symlinks or retire custom files based on their name alone.
+if (legacyStats?.isFile() && /^\/\/ installed by herdr\r?\n(?:\/\/ managed by herdr; reinstalling or updating the integration overwrites this file\.\r?\n\/\/ add custom hooks\/plugins beside this file instead of editing it\.\r?\n)?\/\/ HERDR_INTEGRATION_ID=opencode\r?\n\/\/ HERDR_INTEGRATION_VERSION=\d+\r?\n/.test(fs.readFileSync(legacyPlugin, "utf8"))) {
+  // A unique sibling directory is outside both plugin discovery roots and
+  // never overwrites an earlier backup if Herdr installs the V1 file again.
+  const backup = path.join(fs.mkdtempSync(path.join(configDir, "retired-herdr-agent-state-")), "herdr-agent-state.js");
+  fs.renameSync(legacyPlugin, backup);
+  console.error("Retired legacy Herdr OpenCode plugin to " + backup);
+}

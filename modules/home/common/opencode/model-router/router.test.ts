@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
-import { candidates, decision, type CatalogModel } from "./d3-selector/policy"
-import { selectRoute } from "./d3-selector/transport"
+import { candidates, decision, selectRoute, type CatalogModel } from "./index"
 
 function model(id: string, overrides: Partial<CatalogModel> = {}): CatalogModel {
   return {
@@ -24,6 +23,38 @@ test("catalog selects newest eligible standard release per family", () => {
   ]).map((item) => item.id)).toEqual(["gpt-6.10-terra", "gpt-6-sol", "gpt-6-luna", "gpt-6-astra"])
   expect(candidates([model("gpt-6-luna")]).map((item) => item.id)).toEqual(["gpt-6-luna"])
   expect(candidates([])).toEqual([])
+})
+
+test("Anthropic catalog selects standard connected Claude families and actual effort variants", () => {
+  const claude = (id: string, overrides: Partial<CatalogModel> = {}) => model(id, {
+    providerID: "anthropic",
+    variants: [{ id: "high", settings: { thinking: { type: "adaptive" }, effort: "high" } },
+      { id: "on", settings: { thinking: { type: "enabled", budgetTokens: 16000 } } }],
+    ...overrides,
+  })
+  const selected = candidates([
+    claude("claude-opus-4-9"), claude("claude-opus-4-10"), claude("claude-sonnet-5"),
+    claude("claude-haiku-4-5"), claude("claude-fable-5-2"), claude("claude-opus-5-fast"),
+    claude("claude-opus-5-20260101"), claude("claude-opus-9", { enabled: false }),
+    claude("claude-sonnet-9", { status: "beta" }), claude("claude-opus-10", { modelID: "other" }),
+    model("gpt-9-terra"),
+  ], false, "anthropic")
+  expect(selected.map((item) => item.id)).toEqual(["claude-opus-4-10", "claude-sonnet-5", "claude-haiku-4-5", "claude-fable-5-2"])
+  expect(selected[0].efforts).toEqual(["high"])
+})
+
+test("latest and full inventories retain the same candidate metadata", () => {
+  const models = [
+    model("gpt-6-terra"),
+    model("gpt-7-terra", {
+      cost: [{ input: 10, output: 20, tier: "long" }, { input: 2, output: 8 }],
+      variants: [{ id: "high", settings: { reasoningEffort: "high" } }, { id: "high", settings: { reasoningEffort: "high" } }],
+    }),
+  ]
+  expect(candidates(models)[0]).toEqual(candidates(models, true)[1])
+  expect(candidates(models)[0]).toEqual({
+    id: "gpt-7-terra", name: "gpt-7-terra", cost: { input: 2, output: 8 }, efforts: ["high"],
+  })
 })
 
 test("decision honors only supported explicit or selected effort", () => {

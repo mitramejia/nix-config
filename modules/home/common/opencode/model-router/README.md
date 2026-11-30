@@ -1,4 +1,11 @@
-# Catalog selector
+# Model router
+
+The discovery entrypoint in `../plugins/model-router.ts` is a thin re-export;
+OpenCode discovers plugins there. The implementation in `plugin.ts` imports the
+public interface in `index.ts`. Catalog eligibility and
+decisions live in `policy.ts`, routing descriptions in `routing.ts`, and the
+loopback D3 protocol in `transport.ts`. Local defaults and protocol bounds are
+in `config.ts`; no credentials belong there.
 
 Auto considers one enabled, active, text/tool chat release per family, ordered
 Terra, Sol, Luna, Astra. IDs must match `gpt-<numeric version>-<family>` exactly;
@@ -6,9 +13,15 @@ snapshots, previews, specialist and fast/flex/pro suffixes, aliases and unrelate
 families are excluded. Versions compare numerically, not lexically. If Terra is
 missing the first remaining family in that order backs the alias; with no eligible
 model or an existing native `openai/auto`, the plugin does not create one.
+Separately, `anthropic/auto` uses the same eligibility checks for standard
+`claude-<family>-<major>[-<minor>]` releases, in Opus, Sonnet, Haiku, Fable
+order. Dated snapshots and specialist suffixes are excluded. It only considers
+connected Anthropic models and their actual effort-setting variants; budget or
+toggle variants are not treated as efforts. A native alias wins independently
+for each provider. Routing never changes providers or reads subscription quota.
 
 On each new admitted real user turn the plugin reads `ctx.model.list()` once and
-captures candidates and their supported effort variants for the whole turn.
+captures candidates and their supported effort variants per provider for the whole turn.
 Later catalog changes affect the next turn, not an in-flight decision. Explicit
 effort overrides are checked against that snapshot; synthetic wakes, auxiliary
 requests and explicit models bypass routing. Classification uses loopback D3,
@@ -20,7 +33,7 @@ descriptions express approximate complexity and resource tradeoffs.
 
 ## Discovery and freshness
 
-The installed OpenCode 2.3.0 binary's ModelsDev implementation populates from a
+The pinned OpenCode binary's ModelsDev implementation populates from a
 configured file, cached catalog or bundled snapshot, and runs a background
 conditional fetch on a bounded schedule when model fetching is enabled. Its
 fetch uses ETags, a 10-second timeout and retries; changed data invalidates the

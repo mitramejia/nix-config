@@ -9,6 +9,8 @@ from pathlib import Path
 import re
 import sys
 
+import config
+
 
 MODEL = "vllm-sr/d3-lite"
 MODEL_SHA256 = "fda5cfc7bc9063fbb7cd40b50fa9a0963d83a4790a3d6a11a356833fd1171992"
@@ -87,9 +89,9 @@ def load_model(server, snapshot, device):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snapshot", required=True, help="reviewed local pinned snapshot directory")
-    parser.add_argument("--device", default="auto", help="auto, cpu, mps, cuda or cuda:N")
-    parser.add_argument("--strict-gpu", action="store_true", help="fail instead of falling back to CPU")
-    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--device", default=config.DEFAULT_DEVICE, help="auto, cpu, mps, cuda or cuda:N")
+    parser.add_argument("--strict-gpu", action="store_true", default=config.DEFAULT_STRICT_GPU, help="fail instead of falling back to CPU")
+    parser.add_argument("--port", type=int, default=config.DEFAULT_PORT)
     args = parser.parse_args(argv)
     snapshot = Path(args.snapshot).expanduser().resolve(strict=True)
     if not snapshot.is_dir() or not (snapshot / "d3_server.py").is_file() or not (snapshot / "MODEL_MANIFEST.json").is_file():
@@ -113,7 +115,7 @@ def main(argv=None):
         model = load_model(server, snapshot, "cpu")
         device = "cpu"
     print(f"D3: serving on {device}", file=sys.stderr, flush=True)
-    api_key = os.environ.get("DECISION_API_KEY") or None
+    api_key = os.environ.get(config.API_KEY_ENV) or None
     http = server.serve(model, "127.0.0.1", args.port, api_key=api_key)
     print(f"D3: {MODEL} listening on 127.0.0.1:{http.server_address[1]}", flush=True)
     try:

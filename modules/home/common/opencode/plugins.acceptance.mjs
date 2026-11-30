@@ -12,7 +12,7 @@ const directory = path.join(root, "project")
 mkdirSync(config, { recursive: true })
 mkdirSync(directory)
 cpSync(fileURLToPath(new URL("./plugins", import.meta.url)), path.join(config, "plugins"), { recursive: true })
-cpSync(fileURLToPath(new URL("./d3-selector", import.meta.url)), path.join(config, "d3-selector"), { recursive: true })
+cpSync(fileURLToPath(new URL("./model-router", import.meta.url)), path.join(config, "model-router"), { recursive: true })
 writeFileSync(
   path.join(config, "opencode.json"),
   JSON.stringify({
@@ -92,7 +92,7 @@ try {
     }
     assert.equal(missing?.status.status, "disabled")
     const plugins = await api("plugin")
-    for (const id of ["local.rtk", "local.browserstack-env", "local.d3-auto"]) {
+    for (const id of ["local.rtk", "local.browserstack-env", "local.model-router"]) {
       assert.equal(plugins.find((plugin) => plugin.id === id)?.state.status, "active", JSON.stringify(plugins))
     }
     assert(!plugins.some((plugin) => plugin.source.path?.endsWith("herdr-agent-state.js")))

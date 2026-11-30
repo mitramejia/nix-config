@@ -1,16 +1,16 @@
-# D3 Auto installed-binary fixture
+# Model router installed-binary fixture
 
 Run the Linux x86-64 release gate from the repository root, without activating
 the configuration:
 
 ```sh
-bash modules/home/common/opencode/d3-release-gate.sh
+bash modules/home/common/opencode/model-router/release-gate.sh
 ```
 
 CI runs this same command. It must pass both phases in order:
 
 1. `nix build --no-link --no-update-lock-file -L .#checks.x86_64-linux.opencode-auto-e2e`
-   builds the pinned OpenCode runner and checks the local plugins, selector and
+   builds the pinned OpenCode runner and checks the local plugins, router and
    launcher under normal Nix sandboxing. Despite the check's historical name,
    a successful build (including via `nix flake check`) does not run the fixture.
 2. `nix run --no-update-lock-file .#opencode-auto-e2e-runner` runs the bundled
@@ -21,7 +21,7 @@ CI runs this same command. It must pass both phases in order:
 For manual debugging against a different installed OpenCode binary:
 
 ```sh
-D3_AUTO_ACCEPTANCE=1 node modules/home/common/opencode/d3-auto.acceptance.mjs "$(command -v opencode)"
+MODEL_ROUTER_ACCEPTANCE=1 node modules/home/common/opencode/model-router/acceptance.mjs "$(command -v opencode)"
 ```
 
 The release runner first installs the actual Home Manager source paths as
@@ -35,4 +35,6 @@ A synthetic OpenAI endpoint records the actual outbound model and prompt, then
 intentionally rejects inference. The fixture checks catalog selection of Luna with high reasoning effort, malformed
 classifier identity → Terra, direct Terra → classifier bypass, and synthetic wakes. It uses no
 real credentials or model inference and does not validate real D3 weights or
-provider responses. Temporary files are removed on normal exit.
+provider responses. The synthetic classifier exercises the router's decision
+server HTTP contract, not the local D3 adapter or its launcher. Temporary files
+are removed on normal exit.

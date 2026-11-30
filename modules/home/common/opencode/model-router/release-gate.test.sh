@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-gate="$(dirname "${BASH_SOURCE[0]}")/d3-release-gate.sh"
+gate="$(dirname "${BASH_SOURCE[0]}")/release-gate.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 

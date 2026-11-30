@@ -6,19 +6,23 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
-assert.equal(process.env.D3_AUTO_ACCEPTANCE, "1", "Set D3_AUTO_ACCEPTANCE=1 to run this isolated fixture")
+assert.equal(process.env.MODEL_ROUTER_ACCEPTANCE, "1", "Set MODEL_ROUTER_ACCEPTANCE=1 to run this isolated fixture")
 const binary = process.argv[2] || "opencode"
-const root = mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), "d3-auto-"))
+const root = mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), "model-router-"))
 const project = path.join(root, "project")
 const config = path.join(root, "config", "opencode")
 mkdirSync(path.join(config, "plugins"), { recursive: true })
 mkdirSync(project)
-const pluginSource = readFileSync(fileURLToPath(new URL("./plugins/d3-auto.ts", import.meta.url)), "utf8")
+const pluginSource = readFileSync(fileURLToPath(new URL("./plugin.ts", import.meta.url)), "utf8")
+const adapterSource = readFileSync(fileURLToPath(new URL("../plugins/model-router.ts", import.meta.url)), "utf8")
+writeFileSync(path.join(config, "plugins/model-router.ts"), adapterSource)
 const managedSources = process.argv.slice(3)
+const routerFiles = ["config.ts", "index.ts", "plugin.ts", "policy.ts", "routing.ts", "transport.ts"]
+const managedDestinations = ["plugins/model-router.ts", ...routerFiles.map(file => `model-router/${file}`)]
 // Create a writable destination directory rather than copying a read-only Nix store directory.
-mkdirSync(path.join(config, "d3-selector"))
-for (const file of ["policy.ts", "transport.ts"]) {
-  copyFileSync(new URL(`./d3-selector/${file}`, import.meta.url), path.join(config, "d3-selector", file))
+mkdirSync(path.join(config, "model-router"))
+for (const file of routerFiles) {
+  copyFileSync(new URL(`./${file}`, import.meta.url), path.join(config, "model-router", file))
 }
 
 let classifierRequests = []
@@ -104,8 +108,8 @@ assert.equal(deadlineReads, 2)
 try {
   await listen(classifier, 0)
   await listen(provider, 0)
-  writeFileSync(path.join(config, "plugins/d3-auto.ts"),
-    pluginSource.replace("export default createD3Auto()", `export default createD3Auto(${classifier.address().port})`))
+  writeFileSync(path.join(config, "model-router/plugin.ts"),
+    pluginSource.replace("export default createModelRouter()", `export default createModelRouter(${classifier.address().port})`))
   const baseURL = `http://127.0.0.1:${provider.address().port}/v1`
   writeFileSync(path.join(config, "opencode.json"), JSON.stringify({
     plugins: [],
@@ -118,9 +122,9 @@ try {
     OPENCODE_CONFIG_DIR: config, OPENCODE_DISABLE_MODELS_FETCH: "true", OPENCODE_PASSWORD: "fixture-only",
   }
   if (managedSources.length) {
-    assert.equal(managedSources.length, 3)
+    assert.equal(managedSources.length, managedDestinations.length)
     for (const [source, destination] of managedSources.map((source, i) => [source,
-      ["plugins/d3-auto.ts", "d3-selector/policy.ts", "d3-selector/transport.ts"][i]])) {
+      managedDestinations[i]])) {
       rmSync(path.join(config, destination))
       symlinkSync(source, path.join(config, destination))
     }
@@ -159,14 +163,15 @@ try {
       await closed
       clearTimeout(timer)
     }
-    for (const destination of ["plugins/d3-auto.ts", "d3-selector/policy.ts", "d3-selector/transport.ts"]) {
+    for (const destination of managedDestinations) {
       rmSync(path.join(config, destination))
     }
-    for (const file of ["policy.ts", "transport.ts"]) {
-      copyFileSync(new URL(`./d3-selector/${file}`, import.meta.url), path.join(config, "d3-selector", file))
+    for (const file of routerFiles) {
+      copyFileSync(new URL(`./${file}`, import.meta.url), path.join(config, "model-router", file))
     }
-    writeFileSync(path.join(config, "plugins/d3-auto.ts"),
-      pluginSource.replace("export default createD3Auto()", `export default createD3Auto(${classifier.address().port})`))
+    writeFileSync(path.join(config, "plugins/model-router.ts"), adapterSource)
+    writeFileSync(path.join(config, "model-router/plugin.ts"),
+      pluginSource.replace("export default createModelRouter()", `export default createModelRouter(${classifier.address().port})`))
   }
   async function run(model, prompt) {
     classifierRequests = []
@@ -193,7 +198,7 @@ try {
   for (const test of cases) {
     classifierMode = test.mode
     target = test.expected
-    const prompt = `Synthetic D3 acceptance ${test.name}; respond with OK.`
+    const prompt = `Synthetic model router acceptance ${test.name}; respond with OK.`
     const result = await run(test.model, prompt)
     try {
       if (test.count !== undefined) assert.equal(result.classifierRequests.length, test.count, JSON.stringify(result))

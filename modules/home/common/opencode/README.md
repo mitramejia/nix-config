@@ -19,13 +19,17 @@ Other legacy server settings remain intact for upstream's
 V1 compatibility normalizer. User-managed symlinks are never rewritten;
 previous Nix-store links are replaced with mutable files, retaining their data.
 
-## D3 Auto
+## Model router
 
 The shared global default is `openai/auto` (Auto), reconciled for existing
 mutable configs as well as new ones; activation replaces any global model value.
 Project and session model selections can override it. The alias is available
 only when OpenAI and an eligible family model are active; otherwise OpenCode falls back to another
 available text model.
+An independently selectable `anthropic/auto` is also added when Anthropic is
+connected and has an eligible Claude model. It routes only within Anthropic;
+selecting either alias does not switch providers or inspect subscription quota.
+OpenAI remains the global default.
 The server plugin sends the admitted user message text to the
 fixed `127.0.0.1:8000/v1/systemone` D3 classifier and caches its selection for
 that session's turn. It selects the newest standard release in each of Terra,
@@ -40,8 +44,13 @@ former 1.5-second deadline discarded successful GPU decisions. Prompt text is
 sent to that local service; no credentials are read or sent by the plugin.
 Loopback HTTP is plaintext: the
 D3 service is an external process, not started or managed by this configuration.
-The optional shared `opencode-d3-server` command starts it manually; see
-[`d3-server/README.md`](d3-server/README.md) for offline setup and GPU selection.
+The optional shared `decision-model-server` command starts the current
+D3 implementation manually (`opencode-d3-server` remains an alias); see
+[`decision-model-server/README.md`](../decision-model-server/README.md) for offline setup and GPU selection.
+The router's classifier identity, port, and request limits are configured in
+`model-router/config.ts`; its port must match the server. It does not send the
+optional `DECISION_API_KEY`. Invalid responses, errors, and timeouts fall back
+to the router's existing policy.
 
 Routing applies only to primary requests explicitly using this alias, not
 other models or auxiliary requests. A child session with an explicitly pinned
@@ -49,12 +58,16 @@ model bypasses it; a child that itself selects/inherits the alias can route
 independently from its own prompt. This is not a guarantee that every child
 inherits the parent selection. The alias is added to the active model inventory,
 not provider configuration; the reconciler removes only its exact old managed alias.
-If `openai/auto` already exists, it is left untouched and D3 routing is disabled.
+If `openai/auto` already exists, it is left untouched and model routing is disabled.
+The same ownership rule applies independently to `anthropic/auto`. Its fallback
+is the newest eligible Opus, otherwise Sonnet, Haiku, then Fable. Standard
+release IDs only are considered; dated snapshots and fast variants are excluded.
+Only catalog variants with an Anthropic effort setting are routed as efforts.
 
 ## Shared unstable package
 
 Both hosts use `unstablePkgs.opencode` from the existing `nixpkgs-unstable`
-input, currently V2 `2.3.0`; stable nixpkgs lags V2. `fu` updates that package
+input; stable nixpkgs lags V2. `fu` updates that package
 set through `tack update` before `nh`; ordinary builds and `fr` remain
 reproducible from `.tack/pins.lock.json`. There is no separate OpenCode development
 input, binary-release updater, dependency-hash override, or download-concurrency
@@ -140,8 +153,8 @@ No plugin SDK dependency is installed into the user's config. OpenCode resolves
 
 ## Checks (no activation)
 
-For the D3 Auto Linux release gate (sandboxed checks and the pinned binary's
-loopback fixture), see [D3-FIXTURE.md](D3-FIXTURE.md).
+For the model router Linux release gate (sandboxed checks and the pinned binary's
+loopback fixture), see [model-router/FIXTURE.md](model-router/FIXTURE.md).
 
 ```sh
 nix build --no-link --impure --expr '(builtins.getFlake (toString ./.)).darwinConfigurations.macos.config.home-manager.users.mitramejia.private.openCodeMutableConfigCheck'

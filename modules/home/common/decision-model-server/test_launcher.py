@@ -5,7 +5,8 @@ import types
 import unittest
 from unittest.mock import patch
 
-import launcher
+import d3_adapter as launcher
+import config
 
 
 def torch(cuda=False, mps=False):
@@ -16,6 +17,23 @@ def torch(cuda=False, mps=False):
 
 
 class LauncherTests(unittest.TestCase):
+    def test_configured_port_and_api_key_are_used(self):
+        with patch.object(config, "DEFAULT_PORT", 12345), \
+             patch.dict("os.environ", {config.API_KEY_ENV: "test-key"}), \
+             patch.object(launcher, "verify_snapshot"), \
+             patch.object(launcher, "load_model", return_value=object()), \
+             patch.dict("sys.modules", {"torch": torch()}), \
+             tempfile.TemporaryDirectory() as root:
+            from pathlib import Path
+            Path(root, "d3_server.py").touch()
+            Path(root, "MODEL_MANIFEST.json").touch()
+            http = unittest.mock.Mock(server_address=("127.0.0.1", 12345))
+            server = types.SimpleNamespace(serve=unittest.mock.Mock(return_value=http))
+            with patch.object(launcher.importlib, "import_module", return_value=server), \
+                 contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                launcher.main(["--snapshot", root])
+            server.serve.assert_called_once_with(unittest.mock.ANY, "127.0.0.1", 12345, api_key="test-key")
+
     def test_selection(self):
         self.assertEqual(launcher.select_device(torch(cuda=True, mps=True), "auto", False), "cuda:0")
         self.assertEqual(launcher.select_device(torch(mps=True), "auto", False), "mps")

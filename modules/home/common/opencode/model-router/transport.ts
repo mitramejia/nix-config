@@ -1,10 +1,8 @@
 import http from "node:http"
-import { decision, type Candidate, type Decision } from "./policy"
+import { routerConfig } from "./config"
 
-const classifier = "vllm-sr/d3-lite"
 // Conservative bounds leave room for the classifier's question template.
-const maxOptions = 8
-const maxState = 4000
+const { classifier, maxOptions, maxState, maxDescription, maxResponse } = routerConfig
 
 type Option<T> = { value: T; description: string }
 
@@ -32,7 +30,7 @@ function ask<T>(state: string, options: readonly Option<T>[], port: number, dead
       response.setEncoding("utf8")
       response.on("data", (chunk: string) => {
         body += chunk
-        if (body.length > 1024 * 1024) {
+        if (body.length > maxResponse) {
           response.destroy()
           finish()
         }
@@ -57,14 +55,14 @@ function ask<T>(state: string, options: readonly Option<T>[], port: number, dead
       questions: { route: {
         type: "choice",
         instructions: "Choose the least costly option capable of completing this task reliably.",
-        criteria: Object.fromEntries(options.map((option, index) => [`o${index + 1}`, option.description.slice(0, 300)])),
+        criteria: Object.fromEntries(options.map((option, index) => [`o${index + 1}`, option.description.slice(0, maxDescription)])),
       } },
     }))
   })
 }
 
 // Groups bound each request; every answer is checked against that request's options.
-async function pick<T>(state: string, options: readonly Option<T>[], port: number, deadline: number): Promise<T | undefined> {
+export async function pick<T>(state: string, options: readonly Option<T>[], port: number, deadline: number): Promise<T | undefined> {
   if (options.length === 0) return undefined
   if (options.length === 1) return options[0].value
   if (options.length <= maxOptions) return ask(state, options, port, deadline)
@@ -76,30 +74,4 @@ async function pick<T>(state: string, options: readonly Option<T>[], port: numbe
   }
   const group = await ask(state, groups, port, deadline)
   return group && pick(state, group, port, deadline)
-}
-
-export async function selectRoute(
-  state: string, available: readonly Candidate[], explicitEffort: string | undefined, port = 8000,
-  deadline = Date.now() + 5000,
-): Promise<Decision> {
-  const model = await pick(state, available.map((candidate) => ({
-    value: candidate, description: `${candidate.name} (${candidate.id}); text and tool capable${candidate.cost ? `; base price per million tokens: input $${candidate.cost.input}, output $${candidate.cost.output}` : "; price unknown"}`,
-  })), port, deadline)
-  if (!model) return undefined
-  if (explicitEffort || model.efforts.length === 0) return decision(model, undefined, explicitEffort)
-  return decision(model, await selectEffort(state, model, port, deadline))
-}
-
-export async function selectEffort(state: string, model: Candidate, port = 8000, deadline = Date.now() + 5000): Promise<string | undefined> {
-  const descriptions: Record<string, string> = {
-    none: "no extra reasoning; fastest for straightforward tasks",
-    minimal: "minimal reasoning; very simple tasks",
-    low: "low reasoning; simple tasks with limited complexity",
-    medium: "moderate reasoning; tasks requiring several steps",
-    high: "high reasoning; difficult tasks requiring careful analysis",
-    xhigh: "extra high reasoning; highly complex tasks with substantial uncertainty",
-    max: "maximum reasoning; exceptionally difficult tasks where extra time and cost are warranted",
-  }
-  const effort = await pick(state, model.efforts.map((value) => ({ value, description: `${value} reasoning effort: ${descriptions[value] ?? "reasoning level with unknown tradeoffs"}` })), port, deadline)
-  return effort
 }
