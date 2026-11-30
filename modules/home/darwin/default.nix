@@ -6,7 +6,6 @@
     ./packages.nix
     ./shell.nix
     ./ssh.nix
-    ./superwhisper.nix
     ./zen-browser.nix
   ];
 

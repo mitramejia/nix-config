@@ -33,9 +33,10 @@
   services.superwhisper = {
     enable = true;
     settings = {
-      # Hold Super+D to dictate, through Superwhisper's own Hyprland bindings.
+      # Hold Right Super to dictate, through Superwhisper's own Hyprland
+      # bindings. Left Super stays free for every other Super shortcut.
       shortcuts = {
-        hold = "Super+D";
+        hold = "RightSuper";
         toggle = "none";
       };
       general.language = "auto";

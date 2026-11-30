@@ -57,7 +57,7 @@ in {
     shortcuts = mkOption {
       type = types.attrsOf types.str;
       default = {};
-      example = literalExpression ''{ hold = "Super+D"; toggle = "none"; }'';
+      example = literalExpression ''{ hold = "RightSuper"; toggle = "none"; }'';
       description = "Chords for `superwhisper shortcuts set ACTION CHORD`; `none` disables one.";
     };
   };

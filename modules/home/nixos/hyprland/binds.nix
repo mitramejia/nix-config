@@ -230,7 +230,7 @@
     ]
     ++ mediaBindings;
 
-  # Superwhisper binds its own Super+D push-to-talk; see ../superwhisper.nix.
+  # Superwhisper binds its own push-to-talk key; see ../superwhisper.nix.
   releaseBindings = [];
 
   mouseBindings = [
