@@ -84,10 +84,10 @@ to work around an error.
    but macOS native checks have not. The native closure build must succeed
    before activation, even with a hygiene exception.
 
-5. Bootstrap nix-darwin from the locked `darwin` input:
+5. Bootstrap nix-darwin with the Tack-pinned `darwin` package:
 
    ```sh
-   sudo nix run --no-update-lock-file --inputs-from . darwin#darwin-rebuild -- switch --flake .#macos
+   sudo nix run --no-update-lock-file .#darwin-rebuild -- switch --flake .#macos
    ```
 
    Home Manager is integrated; do not run a separate `home-manager switch`.
@@ -241,8 +241,8 @@ is retained as an archive. Its snapshot at
 
 ### OpenCode V2 updates with `fu`
 
-Both hosts use `unstablePkgs.opencode` from `nixpkgs-unstable`, currently V2
-`2.3.0`. There is no separate OpenCode development input, release updater,
+Both hosts use `unstablePkgs.opencode` from `nixpkgs-unstable`. There is no
+separate OpenCode development input, release updater,
 archive pin or local dependency-hash override.
 
 Pins are maintained by Tack 2.x; install the `tack` executable separately on

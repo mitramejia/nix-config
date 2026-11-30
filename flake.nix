@@ -3,12 +3,12 @@
 
   outputs = {self}: let
     pins = import ./.tack;
-    inputs =
-      pins
-      // builtins.listToAttrs (map (name: {
-        inherit name;
-        value = {outPath = pins.${name};};
-      }) ["homebrew-bundle" "homebrew-cask" "homebrew-core" "homebrew-voxtype" "cursor-plugins" "expo-skills" "mattpocock-skills"]);
+    # Consumers of non-flake fetch pins expect the flake-style outPath field.
+    fetchPinInputs = builtins.listToAttrs (map (name: {
+      inherit name;
+      value = {outPath = pins.${name};};
+    }) ["homebrew-bundle" "homebrew-cask" "homebrew-core" "homebrew-voxtype" "cursor-plugins" "expo-skills" "mattpocock-skills"]);
+    inputs = pins // fetchPinInputs;
     inherit (inputs) darwin nixpkgs;
     hosts = {
       nixos = {
@@ -139,6 +139,17 @@
           ${nixosHome.xdg.configFile."opencode/d3-selector/transport.ts".source}
       '';
     };
+    aiToolsCheck = host: home: let
+      pkgs = validationPkgs.${host.system};
+      unstable = mkUnstablePkgs host.system;
+      opencode = home.programs.opencode.package;
+      hasPackage = package: builtins.any (installed: installed.drvPath == package.drvPath) home.home.packages;
+    in
+      assert nixpkgs.lib.assertMsg (hasPackage unstable.claude-code) "Claude Code must come from unstable";
+      assert nixpkgs.lib.assertMsg (hasPackage unstable.codex) "Codex must come from unstable";
+      assert nixpkgs.lib.assertMsg (home.programs.opencode.enable && opencode.drvPath == unstable.opencode.drvPath && opencode.src == unstable.opencode.src && opencode.node_modules.drvPath == unstable.opencode.node_modules.drvPath) "OpenCode must use the unstable source and dependencies";
+      assert nixpkgs.lib.assertMsg (opencode.localPluginsCheck.drvPath == opencode.sourceChecks.localPluginsCheck.drvPath) "OpenCode source checks must expose the local plugin check";
+        pkgs.runCommand "ai-tools-source-check" {} "touch $out";
     validators = forSupportedSystems (system: let
       pkgs = validationPkgs.${system};
     in
@@ -187,11 +198,19 @@
       {validate = validators.${system};}
       // nixpkgs.lib.optionalAttrs (system == hosts.nixos.system) {
         opencode-auto-e2e-runner = openCodeE2ERunner;
+      }
+      // nixpkgs.lib.optionalAttrs (system == hosts.macos.system) {
+        darwin-rebuild = darwin.packages.${system}.darwin-rebuild;
       });
+    apps.${hosts.macos.system}.darwin-rebuild = {
+      type = "app";
+      program = "${darwin.packages.${hosts.macos.system}.darwin-rebuild}/bin/darwin-rebuild";
+    };
 
     nixosConfigurations.nixos = nixosHost;
 
     checks.${hosts.nixos.system} = {
+      ai-tools-source = aiToolsCheck hosts.nixos nixosHome;
       herdr-app-mutable-config = nixosHome.private.herdrAppConfigCheck;
       hyprland-workspace-intent-generated-settings = hyprlandWorkspaceIntentCheck;
       hyprland-keybinding-intent = hyprlandKeybindingIntentCheck;
@@ -215,6 +234,7 @@
     };
 
     checks.${hosts.macos.system} = {
+      ai-tools-source = aiToolsCheck hosts.macos darwinHome;
       herdr-app-mutable-config = darwinHome.private.herdrAppConfigCheck;
       mcp-catalog-adapters = darwinHome.private.mcpCatalogAdaptersCheck;
       opencode-mutable-config-darwin = darwinHome.private.openCodeMutableConfigCheck;
