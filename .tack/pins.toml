@@ -69,24 +69,12 @@ url = "github:Yucklys/ardia-flake"
 [inputs.ardia.follows]
 nixpkgs = "nixpkgs"
 
-[inputs.claude-code]
-url = "github:sadjow/claude-code-nix"
-
-[inputs.claude-code.follows]
-nixpkgs = "nixpkgs"
-
 [inputs.claude-desktop]
 # Third-party Linux packaging absent from the pinned nixpkgs.
 url = "github:poeck/claude-desktop-nix-flake/55ba585546fe222bf18f391a98c1ee60f79684d2"
 
 [inputs.claude-desktop.follows]
 nixpkgs = "nixpkgs-unstable"
-
-[inputs.codex-cli-nix]
-url = "github:sadjow/codex-cli-nix"
-
-[inputs.codex-cli-nix.follows]
-nixpkgs = "nixpkgs"
 
 [inputs.cursor-plugins]
 url = "github:cursor/plugins"

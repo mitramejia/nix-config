@@ -1,10 +1,8 @@
 {
-  inputs,
   pkgs,
   unstablePkgs,
   ...
 }: let
-  claudeCode = inputs.claude-code.packages.${pkgs.stdenv.hostPlatform.system}.claude-code;
   scmpuff070 = pkgs.scmpuff.overrideAttrs (old: rec {
     version = "0.7.0";
 
@@ -58,7 +56,7 @@ in {
       # Stable 2.34 lacks Agent Toolkit (introduced in 2.35).
       unstablePkgs.awscli2
 
-      claudeCode
+      unstablePkgs.claude-code
       alejandra
       statix
       lazydocker

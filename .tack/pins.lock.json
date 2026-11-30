@@ -1,4 +1,7 @@
 {
+  "$declared": {
+    "nixpkgs-unstable": "github:nixos/nixpkgs/nixpkgs-unstable"
+  },
   "agent-skills": {
     "lastModified": 1794456227,
     "narHash": "sha256-qu7S1arVl+Q6H/yZhJ2VdeDY/kBxY8mK8m6U49M0alk=",
@@ -15,28 +18,12 @@
     "rev": "d74c45cc84f90b6bf1e256f1fc88a03988b65448",
     "type": "github"
   },
-  "claude-code": {
-    "lastModified": 1795572098,
-    "narHash": "sha256-wOpnOftqLD2aIG0bv39tbKwayZfW7iQ2gWsykIOToGg=",
-    "owner": "sadjow",
-    "repo": "claude-code-nix",
-    "rev": "19faa670a1e75f6fb055ae401b5d3d792371e077",
-    "type": "github"
-  },
   "claude-desktop": {
     "lastModified": 1790632875,
     "narHash": "sha256-ovY0ssXI4mfcLMa/bS5azndpke3qa0QOOxJgmj7sAXw=",
     "owner": "poeck",
     "repo": "claude-desktop-nix-flake",
     "rev": "55ba585546fe222bf18f391a98c1ee60f79684d2",
-    "type": "github"
-  },
-  "codex-cli-nix": {
-    "lastModified": 1795479821,
-    "narHash": "sha256-lH+q2CTEbrqLdp7OHu+mCFatnrsd+sD042QsFo83p0M=",
-    "owner": "sadjow",
-    "repo": "codex-cli-nix",
-    "rev": "230352463484f8a8e7fd1417c98721bf65fe63c3",
     "type": "github"
   },
   "cursor-plugins": {
@@ -177,11 +164,12 @@
     "type": "github"
   },
   "nixpkgs-unstable": {
-    "lastModified": 1795371335,
-    "narHash": "sha256-oa2P5WZer1A4wuhatl92JyHHEjrrOdIyuvTuI5LUi9Q=",
+    "lastModified": 1795959198,
+    "narHash": "sha256-HunDlGCH5bjca3BHwRWYAEysLtHazGhqteeKXWH04Pk=",
     "owner": "nixos",
+    "public": true,
     "repo": "nixpkgs",
-    "rev": "619c39f6eac5d1ed6b8f073a9414baf7034b2356",
+    "rev": "d9479961b0aad699cf4ab2f6b5b4d8751dabeaea",
     "type": "github"
   },
   "nixvim": {

@@ -1,13 +1,13 @@
 {
   config,
-  inputs,
   lib,
   pkgs,
+  unstablePkgs,
   ...
 }: let
   toml = pkgs.formats.toml {};
   home = config.home.homeDirectory;
-  codexPackage = inputs.codex-cli-nix.packages.${pkgs.stdenv.hostPlatform.system}.codex;
+  codexPackage = unstablePkgs.codex;
   mcp = import ../mcp-servers.nix;
   codexMcpServers = import ../codex-mcp-servers.nix {
     inherit config;
