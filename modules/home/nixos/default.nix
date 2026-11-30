@@ -1,8 +1,4 @@
 {
-  config,
-  pkgs,
-  ...
-}: {
   imports = [
     ./hyprland
     ./clipboard.nix
@@ -24,7 +20,7 @@
     ./fzf.nix
     ./lazygit.nix
     ./zsh.nix
-    ./voxtype.nix
+    ./superwhisper.nix
   ];
 
   home.file."Pictures/Wallpapers" = {
@@ -34,12 +30,15 @@
 
   services.espanso.enable = true;
 
-  services.voxtype = {
+  services.superwhisper = {
     enable = true;
-    package = pkgs.voxtype.override {vulkanSupport = true;};
-    loadModels = [config.services.voxtype.settings.whisper.model];
-    wayland.display = "wayland-1";
-    # Hyprland's Super+D binds drive recording via `voxtype record`.
-    settings.hotkey.enabled = false;
+    settings = {
+      # Hold Super+D to dictate, through Superwhisper's own Hyprland bindings.
+      shortcuts = {
+        hold = "Super+D";
+        toggle = "none";
+      };
+      general.language = "auto";
+    };
   };
 }

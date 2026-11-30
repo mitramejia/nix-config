@@ -7,7 +7,7 @@
     fetchPinInputs = builtins.listToAttrs (map (name: {
       inherit name;
       value = {outPath = pins.${name};};
-    }) ["homebrew-bundle" "homebrew-cask" "homebrew-core" "homebrew-voxtype" "cursor-plugins" "expo-skills" "mattpocock-skills"]);
+    }) ["homebrew-bundle" "homebrew-cask" "homebrew-core" "cursor-plugins" "expo-skills" "mattpocock-skills"]);
     inputs = pins // fetchPinInputs;
     inherit (inputs) darwin nixpkgs;
     hosts = {

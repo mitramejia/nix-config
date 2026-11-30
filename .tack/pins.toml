@@ -61,10 +61,6 @@ type = "fetch"
 url = "github:homebrew/homebrew-core"
 type = "fetch"
 
-[inputs.homebrew-voxtype]
-url = "github:peteonrails/homebrew-voxtype"
-type = "fetch"
-
 [inputs.hyprland]
 url = "github:hyprwm/Hyprland"
 
@@ -120,3 +116,9 @@ url = "github:0xc000022070/zen-browser-flake/main"
 [inputs.zen-browser.follows]
 home-manager = "home-manager"
 nixpkgs = "nixpkgs-unstable"
+
+[inputs.superwhisper]
+url = "github:superultrainc/superwhisper-linux-releases"
+
+[inputs.superwhisper.follows]
+nixpkgs = "nixpkgs"
