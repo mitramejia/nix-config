@@ -60,6 +60,47 @@ const listen = (server, port) => new Promise((resolve, reject) => {
 })
 const close = server => new Promise(resolve => server.listening ? server.close(resolve) : resolve())
 
+async function waitForAutoCatalog(url, headers, request = fetch, attempts = 150, delay = 100, now = Date.now) {
+  let text = ""
+  const deadline = now() + 15000
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const remaining = deadline - now()
+    if (remaining <= 0) break
+    const response = await request(url, { headers, signal: AbortSignal.timeout(remaining) })
+    text = await response.text()
+    assert(response.ok, `managed catalog: ${response.status} ${text}`)
+    if (JSON.parse(text).data.some(model => model.providerID === "openai" && model.id === "auto")) return
+    if (attempt + 1 < attempts) await new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(delay, deadline - now()))))
+  }
+  assert.fail(`managed catalog missing openai/auto: ${text}`)
+}
+
+const matchesPrompt = (message, prompt) => message.content === prompt ||
+  (Array.isArray(message.content) && message.content.some(part => part.text === prompt))
+
+assert(matchesPrompt({ content: "prompt" }, "prompt"))
+assert(matchesPrompt({ content: [{ text: "prompt" }] }, "prompt"))
+assert(!matchesPrompt({ content: "other prompt" }, "prompt"))
+assert(!matchesPrompt({ content: [{ text: "other prompt" }] }, "prompt"))
+
+// Verify the readiness loop against both delayed initialization and a missing plugin.
+let catalogReads = 0
+await waitForAutoCatalog("fixture", {}, async () => ({
+  ok: true, text: async () => JSON.stringify({ data: ++catalogReads === 1 ? [] : [{ providerID: "openai", id: "auto" }] }),
+}), 2, 0)
+assert.equal(catalogReads, 2)
+await assert.rejects(waitForAutoCatalog("fixture", {}, async () => ({
+  ok: true, text: async () => '{"data":[]}',
+}), 2, 0), /missing openai\/auto/)
+let clock = 0
+let deadlineReads = 0
+await assert.rejects(waitForAutoCatalog("fixture", {}, async () => {
+  deadlineReads++
+  clock += 8000
+  return { ok: true, text: async () => '{"data":[]}' }
+}, 150, 0, () => clock), /missing openai\/auto/)
+assert.equal(deadlineReads, 2)
+
 try {
   await listen(classifier, 0)
   await listen(provider, 0)
@@ -107,14 +148,10 @@ try {
           }
         })
       })
-      const response = await fetch(`${url}/api/model?location[directory]=${encodeURIComponent(project)}`, {
-        headers: { authorization: `Basic ${Buffer.from("opencode:fixture-only").toString("base64")}` },
-        signal: AbortSignal.timeout(15000),
+      // A first request activates the location; the model registry may populate afterward.
+      await waitForAutoCatalog(`${url}/api/model?location[directory]=${encodeURIComponent(project)}`, {
+        authorization: `Basic ${Buffer.from("opencode:fixture-only").toString("base64")}`,
       })
-      const text = await response.text()
-      assert(response.ok, `managed catalog: ${response.status} ${text}`)
-      const models = JSON.parse(text).data
-      assert(models.some(model => model.providerID === "openai" && model.id === "auto"), text)
       console.log("PASS managed symlink catalog: openai/auto")
     } finally {
       child.stdin.end()
@@ -169,7 +206,7 @@ try {
         item.body.model === test.expected && JSON.stringify(item.body).includes(prompt)), JSON.stringify(result))
       if (test.effort) assert.equal(result.dispatches.find(item =>
         item.body.model === test.expected && item.body.input?.some(message =>
-          message.content?.some(part => part.text === prompt)))?.body.reasoning?.effort, test.effort, JSON.stringify(result))
+          matchesPrompt(message, prompt)))?.body.reasoning?.effort, test.effort, JSON.stringify(result))
       console.log(`PASS ${test.name}: dispatched ${test.expected}${test.effort ? ` effort=${test.effort}` : ""}`)
     } catch (error) {
       failures++

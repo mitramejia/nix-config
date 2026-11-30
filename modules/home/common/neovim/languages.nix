@@ -79,7 +79,7 @@ in {
 
     lsp.servers.nixd.enable = true;
     lsp.servers.nixd.config.settings.nixd = {
-      nixpkgs.expr = "import (${flake}).inputs.nixpkgs { system = \"${host.system}\"; config.allowUnfree = true; }";
+      nixpkgs.expr = "import (import ((${flake}).outPath + \"/.tack\")).nixpkgs { system = \"${host.system}\"; config.allowUnfree = true; }";
       options = {
         ${host.platform}.expr = "(${flake}).${configuration}.options";
         home-manager.expr = "(${flake}).${configuration}.options.\"home-manager\".users.type.getSubOptions []";
