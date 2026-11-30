@@ -245,8 +245,9 @@ Both hosts use `unstablePkgs.opencode` from `nixpkgs-unstable`. There is no
 separate OpenCode development input, release updater,
 archive pin or local dependency-hash override.
 
-Pins are maintained by Tack 2.x; install the `tack` executable separately on
-both hosts before using `fu` (the currently pinned nixpkgs provides Tack 1.x).
+Both hosts install Tack 2.x from the pinned `nixpkgs-unstable` package set
+through Home Manager; stable nixpkgs still provides Tack 1.x. On a fresh
+installation, activate the configuration before using `fu`.
 `fu` runs `tack update` in the repository before invoking `nh`; review and commit
 `.tack/pins.lock.json` changes. `fr` uses the existing pins without updating them.
 Set `GH_TOKEN` or `GITHUB_TOKEN` if GitHub API authentication is needed.

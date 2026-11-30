@@ -37,8 +37,16 @@
     assert nixpkgs.lib.assertMsg (home.programs.opencode.enable && opencode.drvPath == unstable.opencode.drvPath && opencode.src == unstable.opencode.src && opencode.node_modules.drvPath == unstable.opencode.node_modules.drvPath) "OpenCode must use the unstable source and dependencies";
     assert nixpkgs.lib.assertMsg (opencode.localPluginsCheck.drvPath == opencode.sourceChecks.localPluginsCheck.drvPath) "OpenCode source checks must expose the local plugin check";
       pkgs.runCommand "ai-tools-source-check" {} "touch $out";
+  tackCheck = host: home: let
+    pkgs = validationPkgs.${host.system};
+    tack = (mkUnstablePkgs host.system).tack;
+  in
+    assert nixpkgs.lib.assertMsg (nixpkgs.lib.versions.major tack.version == "2") "fu requires Tack 2.x";
+    assert nixpkgs.lib.assertMsg (builtins.any (installed: installed.drvPath == tack.drvPath) home.home.packages) "Tack must be installed in the Home Manager profile";
+      pkgs.runCommand "tack-config-check" {} "touch $out";
   commonChecks = host: home: {
     ai-tools-source = aiToolsCheck host home;
+    tack-config = tackCheck host home;
     herdr-app-mutable-config = home.private.herdrAppConfigCheck;
     mcp-catalog-adapters = home.private.mcpCatalogAdaptersCheck;
     rtk-global-integration = home.private.rtkCheck;

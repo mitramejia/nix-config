@@ -42,7 +42,6 @@
     '';
     shellAliases = {
       fr = "nh darwin switch --no-nom --hostname ${host.key} ${host.nixConfig}";
-      # tack 2.x must be installed before updating pins.
       fu = "(cd ${host.nixConfig} && tack update && nh darwin switch --no-nom --hostname ${host.key} .)";
       ls = lib.mkForce "eza --icons";
       ll = lib.mkForce "eza -lh --icons --grid --group-directories-first";

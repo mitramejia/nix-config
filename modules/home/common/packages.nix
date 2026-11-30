@@ -66,6 +66,8 @@ in {
       actionlint
       # Stable still ships devenv 2.1; use unstable for the 2.4 release.
       unstablePkgs.devenv
+      # Stable ships Tack 1.x; fu requires the 2.x pin resolver.
+      unstablePkgs.tack
       just
       docker-compose
       lmstudio
