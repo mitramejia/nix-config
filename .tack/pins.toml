@@ -1,0 +1,122 @@
+[inputs.agent-skills]
+url = "github:Kyure-A/agent-skills-nix"
+
+[inputs.agent-skills.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.ardia]
+url = "github:Yucklys/ardia-flake"
+
+[inputs.ardia.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.claude-desktop]
+url = "github:poeck/claude-desktop-nix-flake/55ba585546fe222bf18f391a98c1ee60f79684d2"
+
+[inputs.claude-desktop.follows]
+nixpkgs = "nixpkgs-unstable"
+
+[inputs.cursor-plugins]
+url = "github:cursor/plugins"
+type = "fetch"
+
+[inputs.darwin]
+url = "github:nix-darwin/nix-darwin/nix-darwin-26.05"
+
+[inputs.darwin.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.direnv-instant]
+url = "github:Mic92/direnv-instant"
+
+[inputs.direnv-instant.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.expo-skills]
+url = "github:expo/skills"
+type = "fetch"
+
+[inputs.firefox-addons]
+dir = "pkgs/firefox-addons"
+url = "git+https://gitlab.com/rycee/nur-expressions.git?dir=pkgs/firefox-addons&ref=master"
+
+[inputs.firefox-addons.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.home-manager]
+url = "github:nix-community/home-manager/release-26.05"
+
+[inputs.home-manager.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.homebrew-bundle]
+url = "github:homebrew/homebrew-bundle"
+type = "fetch"
+
+[inputs.homebrew-cask]
+url = "github:homebrew/homebrew-cask"
+type = "fetch"
+
+[inputs.homebrew-core]
+url = "github:homebrew/homebrew-core"
+type = "fetch"
+
+[inputs.homebrew-voxtype]
+url = "github:peteonrails/homebrew-voxtype"
+type = "fetch"
+
+[inputs.hyprland]
+url = "github:hyprwm/Hyprland"
+
+[inputs.hyprmod]
+url = "github:BlueManCZ/hyprmod"
+
+[inputs.hyprmod.follows]
+nixpkgs = "nixpkgs-unstable"
+
+[inputs.mattpocock-skills]
+url = "github:mattpocock/skills"
+type = "fetch"
+
+[inputs.nix-flatpak]
+url = "github:gmodena/nix-flatpak/v0.8.0"
+
+[inputs.nix-homebrew]
+url = "github:zhaofengli-wip/nix-homebrew"
+
+[inputs.nixpkgs]
+url = "github:nixos/nixpkgs/nixos-26.05"
+
+[inputs.nixpkgs-kernel]
+url = "github:nixos/nixpkgs/c67afa6adaf99e9b3af8f3432e6c084ffdfc252d"
+
+[inputs.nixpkgs-unstable]
+url = "github:nixos/nixpkgs/nixpkgs-unstable"
+
+[inputs.nixvim]
+url = "github:nix-community/nixvim/nixos-26.05"
+
+[inputs.nixvim.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.noctalia]
+url = "github:noctalia-dev/noctalia-shell"
+
+[inputs.noctalia-greeter]
+url = "github:noctalia-dev/noctalia-greeter"
+
+[inputs.noctalia-greeter.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.stylix]
+url = "github:danth/stylix/release-26.05"
+
+[inputs.stylix.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.zen-browser]
+url = "github:0xc000022070/zen-browser-flake/main"
+
+[inputs.zen-browser.follows]
+home-manager = "home-manager"
+nixpkgs = "nixpkgs-unstable"

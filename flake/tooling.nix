@@ -1,0 +1,130 @@
+{
+  nixpkgs,
+  darwin,
+  hosts,
+  nixosHome,
+  darwinHome,
+  mkUnstablePkgs,
+}: let
+  hyprlandWorkspaceIntentCheck = nixosHome.private.hyprlandWorkspaceIntent.check;
+  hyprlandKeybindingIntentCheck = nixosHome.private.hyprlandKeybindingIntent.check;
+  hyprlandWorkspaceStartupCheck = nixosHome.private.hyprlandExecOnce.workspaceStartupCheck;
+  forSupportedSystems = nixpkgs.lib.genAttrs [hosts.nixos.system hosts.macos.system];
+  validationPkgs = forSupportedSystems (system: import nixpkgs {inherit system;});
+  linuxValidationPkgs = validationPkgs.${hosts.nixos.system};
+  openCodePackage = nixosHome.programs.opencode.package;
+  openCodeFixtures = ../modules/home/common/opencode;
+  openCodeE2ERunner = linuxValidationPkgs.writeShellApplication {
+    name = "opencode-auto-e2e-runner";
+    runtimeInputs = [linuxValidationPkgs.git];
+    text = ''
+              export D3_AUTO_ACCEPTANCE=1
+      exec ${linuxValidationPkgs.nodejs}/bin/node ${openCodeFixtures}/d3-auto.acceptance.mjs \
+        ${openCodePackage}/bin/opencode \
+        ${nixosHome.xdg.configFile."opencode/plugins/d3-auto.ts".source} \
+        ${nixosHome.xdg.configFile."opencode/d3-selector/policy.ts".source} \
+        ${nixosHome.xdg.configFile."opencode/d3-selector/transport.ts".source}
+    '';
+  };
+  aiToolsCheck = host: home: let
+    pkgs = validationPkgs.${host.system};
+    unstable = mkUnstablePkgs host.system;
+    opencode = home.programs.opencode.package;
+    hasPackage = package: builtins.any (installed: installed.drvPath == package.drvPath) home.home.packages;
+  in
+    assert nixpkgs.lib.assertMsg (hasPackage unstable.claude-code) "Claude Code must come from unstable";
+    assert nixpkgs.lib.assertMsg (hasPackage unstable.codex) "Codex must come from unstable";
+    assert nixpkgs.lib.assertMsg (home.programs.opencode.enable && opencode.drvPath == unstable.opencode.drvPath && opencode.src == unstable.opencode.src && opencode.node_modules.drvPath == unstable.opencode.node_modules.drvPath) "OpenCode must use the unstable source and dependencies";
+    assert nixpkgs.lib.assertMsg (opencode.localPluginsCheck.drvPath == opencode.sourceChecks.localPluginsCheck.drvPath) "OpenCode source checks must expose the local plugin check";
+      pkgs.runCommand "ai-tools-source-check" {} "touch $out";
+  commonChecks = host: home: {
+    ai-tools-source = aiToolsCheck host home;
+    herdr-app-mutable-config = home.private.herdrAppConfigCheck;
+    mcp-catalog-adapters = home.private.mcpCatalogAdaptersCheck;
+    rtk-global-integration = home.private.rtkCheck;
+    zen-browser-config = home.private.zenBrowserCheck;
+  };
+  validators = forSupportedSystems (system: let
+    pkgs = validationPkgs.${system};
+  in
+    pkgs.writeShellApplication {
+      name = "validate";
+      runtimeInputs = [pkgs.alejandra pkgs.coreutils pkgs.findutils pkgs.nix];
+      text = ''
+        if [[ ! -f flake.nix || ! -f .tack/pins.lock.json ]]; then
+          printf 'Run validate from the repository root.\n' >&2
+          exit 1
+        fi
+
+        status=0
+        run_check() {
+          local label="$1"
+          shift
+          printf '\n== %s ==\n' "$label"
+          if ! "$@"; then
+            printf 'FAILED: %s\n' "$label" >&2
+            status=1
+          fi
+        }
+
+        file_list=$(mktemp)
+        trap 'rm -f -- "$file_list"' EXIT
+        if ! find . -type d \
+          \( -name .git -o -name .tack -o -name .scratch -o -name .codegraph \
+             -o -name generated -o -name vendor -o -name node_modules \
+          \) -prune -o -type f -name '*.nix' -print0 > "$file_list"; then
+          printf 'FAILED: Nix file enumeration\n' >&2
+          exit 1
+        fi
+        mapfile -d "" -t files < "$file_list"
+        run_check 'Nix formatting (non-mutating)' alejandra --check "''${files[@]}"
+        run_check 'NixOS derivation evaluation' nix eval --raw --no-update-lock-file \
+          .#nixosConfigurations.nixos.config.system.build.toplevel.drvPath
+        run_check 'Darwin derivation evaluation' nix eval --raw --no-update-lock-file \
+          .#darwinConfigurations.macos.system.drvPath
+        run_check 'Native flake checks' nix flake check --no-update-lock-file
+        exit "$status"
+      '';
+    });
+in {
+  formatter = forSupportedSystems (system: validationPkgs.${system}.alejandra);
+  packages = forSupportedSystems (system:
+    {validate = validators.${system};}
+    // nixpkgs.lib.optionalAttrs (system == hosts.nixos.system) {
+      opencode-auto-e2e-runner = openCodeE2ERunner;
+    }
+    // nixpkgs.lib.optionalAttrs (system == hosts.macos.system) {
+      darwin-rebuild = darwin.packages.${system}.darwin-rebuild;
+    });
+  apps.${hosts.macos.system}.darwin-rebuild = {
+    type = "app";
+    program = "${darwin.packages.${hosts.macos.system}.darwin-rebuild}/bin/darwin-rebuild";
+  };
+
+  checks.${hosts.nixos.system} =
+    commonChecks hosts.nixos nixosHome
+    // {
+      hyprland-workspace-intent-generated-settings = hyprlandWorkspaceIntentCheck;
+      hyprland-keybinding-intent = hyprlandKeybindingIntentCheck;
+      hyprland-workspace-startup-lua = hyprlandWorkspaceStartupCheck;
+      opencode-mutable-config-nixos = nixosHome.private.openCodeMutableConfigCheck;
+      # Build the runner and its pinned OpenCode package, but run the loopback
+      # fixture only from d3-release-gate.sh, outside the Nix builder.
+      opencode-auto-e2e =
+        linuxValidationPkgs.runCommand "opencode-auto-build-and-unit" {
+          nativeBuildInputs = [linuxValidationPkgs.python3];
+        } ''
+          test -x ${openCodeE2ERunner}/bin/opencode-auto-e2e-runner
+          test -d ${openCodePackage.localPluginsCheck}
+          cd ${openCodeFixtures}/d3-server
+          python3 -B -m unittest -v test_launcher
+          touch "$out"
+        '';
+    };
+
+  checks.${hosts.macos.system} =
+    commonChecks hosts.macos darwinHome
+    // {
+      opencode-mutable-config-darwin = darwinHome.private.openCodeMutableConfigCheck;
+    };
+}

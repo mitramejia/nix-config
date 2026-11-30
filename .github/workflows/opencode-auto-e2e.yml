@@ -5,7 +5,8 @@ on:
     paths:
       - '.github/workflows/opencode-auto-e2e.yml'
       - 'flake.nix'
-      - 'flake.lock'
+      - 'flake/**'
+      - '.tack/**'
       - 'modules/home/common/opencode/**'
       - 'modules/home/common/opencode*.nix'
       - 'modules/home/common/rtk.nix'
@@ -17,7 +18,8 @@ on:
     paths:
       - '.github/workflows/opencode-auto-e2e.yml'
       - 'flake.nix'
-      - 'flake.lock'
+      - 'flake/**'
+      - '.tack/**'
       - 'modules/home/common/opencode/**'
       - 'modules/home/common/opencode*.nix'
       - 'modules/home/common/rtk.nix'
