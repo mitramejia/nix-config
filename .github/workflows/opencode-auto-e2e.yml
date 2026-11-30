@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/opencode-auto-e2e.yml'
       - 'flake.nix'
+      - 'flake/**'
       - '.tack/**'
       - 'modules/home/common/opencode/**'
       - 'modules/home/common/opencode*.nix'
@@ -17,6 +18,7 @@ on:
     paths:
       - '.github/workflows/opencode-auto-e2e.yml'
       - 'flake.nix'
+      - 'flake/**'
       - '.tack/**'
       - 'modules/home/common/opencode/**'
       - 'modules/home/common/opencode*.nix'
