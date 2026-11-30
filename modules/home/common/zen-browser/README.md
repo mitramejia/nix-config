@@ -1,6 +1,6 @@
 # Managed Zen Browser
 
-Both hosts use the community Zen flake's **beta** release, pinned in `flake.lock`.
+Both hosts use the community Zen flake's **beta** release, pinned in `.tack/pins.lock.json`.
 The browser input follows `nixpkgs-unstable`; the OS and Home Manager stay on
 their existing stable inputs. Readwise, Obsidian and 1Password come from the
 already-pinned Firefox-addons input. Readwise uses the host's existing `allowUnfree` policy.
@@ -16,7 +16,7 @@ and macOS default-handler activation failures must be resolved separately.
 From the repository root, review existing lockfile edits before updating:
 
 ```sh
-nix flake update zen-browser
+tack update zen-browser
 nix eval --raw --no-update-lock-file .#darwinConfigurations.macos.system.drvPath
 nix eval --raw --no-update-lock-file .#nixosConfigurations.nixos.config.system.build.toplevel.drvPath
 nix flake check --no-update-lock-file

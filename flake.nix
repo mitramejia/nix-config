@@ -1,130 +1,15 @@
 {
   description = "Mitra's NixOS and macOS configuration";
 
-  inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
-    nixpkgs-unstable.url = "github:nixos/nixpkgs/nixpkgs-unstable";
-
-    nix-flatpak.url = "github:gmodena/nix-flatpak/v0.8.0";
-    ardia = {
-      url = "github:Yucklys/ardia-flake";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    # Linux-only pin for the MediaTek btmtk Bluetooth fix.
-    nixpkgs-kernel.url = "github:nixos/nixpkgs/c67afa6adaf99e9b3af8f3432e6c084ffdfc252d";
-
-    # Keep Hyprland's nixpkgs independent: its master package set provides the
-    # guiutils override used by the NixOS desktop configuration.
-    hyprland.url = "github:hyprwm/Hyprland";
-    hyprmod = {
-      # Pinned unstable has 0.4.0; upstream includes Hyprland 0.57 fixes.
-      url = "github:BlueManCZ/hyprmod";
-      inputs.nixpkgs.follows = "nixpkgs-unstable";
-    };
-
-    stylix = {
-      url = "github:danth/stylix/release-26.05";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    # Keep Noctalia's nixpkgs independent because it needs recent Quickshell.
-    noctalia.url = "github:noctalia-dev/noctalia-shell";
-
-    noctalia-greeter = {
-      url = "github:noctalia-dev/noctalia-greeter";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    nixvim = {
-      url = "github:nix-community/nixvim/nixos-26.05";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    home-manager = {
-      url = "github:nix-community/home-manager/release-26.05";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    direnv-instant = {
-      url = "github:Mic92/direnv-instant";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    darwin = {
-      url = "github:nix-darwin/nix-darwin/nix-darwin-26.05";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    nix-homebrew.url = "github:zhaofengli-wip/nix-homebrew";
-    homebrew-bundle = {
-      url = "github:homebrew/homebrew-bundle";
-      flake = false;
-    };
-    homebrew-core = {
-      url = "github:homebrew/homebrew-core";
-      flake = false;
-    };
-    homebrew-cask = {
-      url = "github:homebrew/homebrew-cask";
-      flake = false;
-    };
-    homebrew-voxtype = {
-      url = "github:peteonrails/homebrew-voxtype";
-      flake = false;
-    };
-
-    agent-skills = {
-      url = "github:Kyure-A/agent-skills-nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    mattpocock-skills = {
-      url = "github:mattpocock/skills";
-      flake = false;
-    };
-    cursor-plugins = {
-      url = "github:cursor/plugins";
-      flake = false;
-    };
-    expo-skills = {
-      url = "github:expo/skills";
-      flake = false;
-    };
-
-    claude-code = {
-      url = "github:sadjow/claude-code-nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    claude-desktop = {
-      # Third-party Nix packaging of Anthropic's Linux beta; absent from our nixpkgs pins.
-      url = "github:poeck/claude-desktop-nix-flake/55ba585546fe222bf18f391a98c1ee60f79684d2";
-      inputs.nixpkgs.follows = "nixpkgs-unstable";
-    };
-    codex-cli-nix = {
-      url = "github:sadjow/codex-cli-nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    firefox-addons = {
-      # Use upstream Git transport because GitLab's API returns HTTP 403 to Nix.
-      url = "git+https://gitlab.com/rycee/nur-expressions.git?dir=pkgs/firefox-addons&ref=master";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    zen-browser = {
-      # Keep the browser's newer ffmpeg requirements scoped to this input.
-      url = "github:0xc000022070/zen-browser-flake/main";
-      inputs = {
-        nixpkgs.follows = "nixpkgs-unstable";
-        home-manager.follows = "home-manager";
-      };
-    };
-  };
-
-  outputs = inputs @ {
-    darwin,
-    nixpkgs,
-    ...
-  }: let
+  outputs = {self}: let
+    pins = import ./.tack;
+    inputs =
+      pins
+      // builtins.listToAttrs (map (name: {
+        inherit name;
+        value = {outPath = pins.${name};};
+      }) ["homebrew-bundle" "homebrew-cask" "homebrew-core" "homebrew-voxtype" "cursor-plugins" "expo-skills" "mattpocock-skills"]);
+    inherit (inputs) darwin nixpkgs;
     hosts = {
       nixos = {
         key = "nixos";
@@ -261,7 +146,7 @@
         name = "validate";
         runtimeInputs = [pkgs.alejandra pkgs.coreutils pkgs.findutils pkgs.nix];
         text = ''
-          if [[ ! -f flake.nix || ! -f flake.lock ]]; then
+          if [[ ! -f flake.nix || ! -f .tack/pins.lock.json ]]; then
             printf 'Run validate from the repository root.\n' >&2
             exit 1
           fi
@@ -280,7 +165,7 @@
           file_list=$(mktemp)
           trap 'rm -f -- "$file_list"' EXIT
           if ! find . -type d \
-            \( -name .git -o -name .scratch -o -name .codegraph \
+            \( -name .git -o -name .tack -o -name .scratch -o -name .codegraph \
                -o -name generated -o -name vendor -o -name node_modules \
             \) -prune -o -type f -name '*.nix' -print0 > "$file_list"; then
             printf 'FAILED: Nix file enumeration\n' >&2

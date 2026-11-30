@@ -55,8 +55,8 @@ If `openai/auto` already exists, it is left untouched and D3 routing is disabled
 
 Both hosts use `unstablePkgs.opencode` from the existing `nixpkgs-unstable`
 input, currently V2 `2.3.0`; stable nixpkgs lags V2. `fu` updates that package
-set through the usual `nh --update`; ordinary builds and `fr` remain
-reproducible from `flake.lock`. There is no separate OpenCode development
+set through `tack update` before `nh`; ordinary builds and `fr` remain
+reproducible from `.tack/pins.lock.json`. There is no separate OpenCode development
 input, binary-release updater, dependency-hash override, or download-concurrency
 patch.
 

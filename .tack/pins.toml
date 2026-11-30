@@ -1,0 +1,200 @@
+# tack pins
+# edit by hand or with tack add / rm / alias
+# nix reads pins.lock.json
+# this file drives tack update
+
+# shorturl schemes
+# scheme rest expands rest into {path}
+[shorturls]
+# gh = "github:{path}"
+
+# all_follow maps input names at every depth to the top-level pin they follow
+# opt out per-input with exclude_follow, scope with flake: or tack:
+[all_follow]
+# nixpkgs = "nixpkgs"
+# nixpkgs = ["nixpkgs-stable", "nixpkgs-unstable"]
+
+# recursively omit selected upstream inputs from every top-level pin
+[omit_inputs]
+# names = ["flake-compat", "tack:cachix"]
+
+# signers name the public keys pins can require, as an ssh key line, an
+# armored pgp key, a file under .tack holding either, or an array of those.
+# `tack signer add <name> --github <user>` fills one in from GitHub
+[signers]
+# alice = "ssh-ed25519 AAAA..."
+
+# default fetch_mode for fetch pins ("eval" or "build")
+# [tack]
+# fetch_mode = "build"
+# type = "fetch"
+
+# inputs.<name> fields
+#   url             required, shorturl ok, ?rev=<sha> pins an exact commit
+#   type            flake (default), fetch, or fixed, overrides [tack] type
+#   flake           legacy false means type = "fetch"
+#   follows         { child = "pin" } immediate-input override map, or a
+#                   "pin/input" string in place of every other field to make
+#                   this pin that input
+#   exclude_follow  all_follow names to skip, flake:/tack: scoped or *
+#   omit_inputs     upstream input names to omit recursively for this pin
+#   keep_inputs     omitted input names to allow recursively for this pin
+#   dir             subdir holding flake.nix
+#   submodules      fetch git submodules
+#   unpack          fixed-only tarball or file
+#   fetch_mode      fetch-only "eval" (default) or "build" to defer fetching to build time
+#   signers         names from [signers], one of whom must have signed the locked commit
+#   patches         patch urls or files relative to this dir, applied in order
+#   tag             follow the newest tag like "v{version}", where {version} is numbers
+#                   joined by `.` `-` or `_`, so non-numeric tags like "v2.1-rc1" are
+#                   skipped, needs a github, gitlab or network git url with
+#                   no ref or rev, not file://, or for a fixed pin a release
+#                   download url naming the asset with {tag} or {version}. a trailing
+#                   * matches anything after, like a build hash in "b{version}-*". a
+#                   named placeholder like {commit} matches letters and digits and can
+#                   also be used in the url
+#   tags_from       fixed-only repo url or http(s) page to read tag's tags from, for an
+#                   asset that isn't a release download
+[inputs]
+
+[inputs.agent-skills]
+url = "github:Kyure-A/agent-skills-nix"
+
+[inputs.agent-skills.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.ardia]
+url = "github:Yucklys/ardia-flake"
+
+[inputs.ardia.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.claude-code]
+url = "github:sadjow/claude-code-nix"
+
+[inputs.claude-code.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.claude-desktop]
+# Third-party Linux packaging absent from the pinned nixpkgs.
+url = "github:poeck/claude-desktop-nix-flake/55ba585546fe222bf18f391a98c1ee60f79684d2"
+
+[inputs.claude-desktop.follows]
+nixpkgs = "nixpkgs-unstable"
+
+[inputs.codex-cli-nix]
+url = "github:sadjow/codex-cli-nix"
+
+[inputs.codex-cli-nix.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.cursor-plugins]
+url = "github:cursor/plugins"
+type = "fetch"
+
+[inputs.darwin]
+url = "github:nix-darwin/nix-darwin/nix-darwin-26.05"
+
+[inputs.darwin.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.direnv-instant]
+url = "github:Mic92/direnv-instant"
+
+[inputs.direnv-instant.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.expo-skills]
+url = "github:expo/skills"
+type = "fetch"
+
+[inputs.firefox-addons]
+# Git transport avoids GitLab API 403 responses.
+dir = "pkgs/firefox-addons"
+url = "git+https://gitlab.com/rycee/nur-expressions.git?dir=pkgs/firefox-addons&ref=master"
+
+[inputs.firefox-addons.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.home-manager]
+url = "github:nix-community/home-manager/release-26.05"
+
+[inputs.home-manager.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.homebrew-bundle]
+url = "github:homebrew/homebrew-bundle"
+type = "fetch"
+
+[inputs.homebrew-cask]
+url = "github:homebrew/homebrew-cask"
+type = "fetch"
+
+[inputs.homebrew-core]
+url = "github:homebrew/homebrew-core"
+type = "fetch"
+
+[inputs.homebrew-voxtype]
+url = "github:peteonrails/homebrew-voxtype"
+type = "fetch"
+
+[inputs.hyprland]
+# Keep its nixpkgs independent for the guiutils override.
+url = "github:hyprwm/Hyprland"
+
+[inputs.hyprmod]
+# Unstable's 0.4.0 lacks upstream Hyprland 0.57 fixes.
+url = "github:BlueManCZ/hyprmod"
+
+[inputs.hyprmod.follows]
+nixpkgs = "nixpkgs-unstable"
+
+[inputs.mattpocock-skills]
+url = "github:mattpocock/skills"
+type = "fetch"
+
+[inputs.nix-flatpak]
+url = "github:gmodena/nix-flatpak/v0.8.0"
+
+[inputs.nix-homebrew]
+url = "github:zhaofengli-wip/nix-homebrew"
+
+[inputs.nixpkgs]
+url = "github:nixos/nixpkgs/nixos-26.05"
+
+[inputs.nixpkgs-kernel]
+# Linux-only pin for the MediaTek btmtk Bluetooth fix.
+url = "github:nixos/nixpkgs/c67afa6adaf99e9b3af8f3432e6c084ffdfc252d"
+
+[inputs.nixpkgs-unstable]
+url = "github:nixos/nixpkgs/nixpkgs-unstable"
+
+[inputs.nixvim]
+url = "github:nix-community/nixvim/nixos-26.05"
+
+[inputs.nixvim.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.noctalia]
+# Keep its nixpkgs independent for recent Quickshell.
+url = "github:noctalia-dev/noctalia-shell"
+
+[inputs.noctalia-greeter]
+url = "github:noctalia-dev/noctalia-greeter"
+
+[inputs.noctalia-greeter.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.stylix]
+url = "github:danth/stylix/release-26.05"
+
+[inputs.stylix.follows]
+nixpkgs = "nixpkgs"
+
+[inputs.zen-browser]
+# Scope the browser's newer ffmpeg requirements to unstable.
+url = "github:0xc000022070/zen-browser-flake/main"
+
+[inputs.zen-browser.follows]
+home-manager = "home-manager"
+nixpkgs = "nixpkgs-unstable"

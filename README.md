@@ -6,7 +6,7 @@ the matching fresh-machine instructions below; neither requires `nh`.
 ## Fresh-machine setup
 
 Run only the branch for the local machine, one step at a time. Stop on unexpected
-failures. Do not update `flake.lock`, erase disks or overwrite conflicting files
+failures. Do not update `.tack/pins.lock.json`, erase disks or overwrite conflicting files
 to work around an error.
 
 ### Before you start
@@ -245,13 +245,18 @@ Both hosts use `unstablePkgs.opencode` from `nixpkgs-unstable`, currently V2
 `2.3.0`. There is no separate OpenCode development input, release updater,
 archive pin or local dependency-hash override.
 
-`fu` refreshes `nixpkgs-unstable` and the other inputs in `flake.lock`; review
-and commit the lock changes. `fr` uses the existing lock without updating it.
+Pins are maintained by Tack 2.x; install the `tack` executable separately on
+both hosts before using `fu` (the currently pinned nixpkgs provides Tack 1.x).
+`fu` runs `tack update` in the repository before invoking `nh`; review and commit
+`.tack/pins.lock.json` changes. `fr` uses the existing pins without updating them.
+Set `GH_TOKEN` or `GITHUB_TOKEN` if GitHub API authentication is needed.
+Tack resolves transitive inputs from each upstream flake's own lock, so migrating
+from the root flake lock can change nested revisions even when direct pins match.
 The aliases run:
 
-- Linux: `nh os boot --ask --hostname nixos --update` for `fu`; reboot to
+- Linux: `tack update` then `nh os boot --ask --hostname nixos .` for `fu`; reboot to
   activate the prepared generation.
-- macOS: `nh darwin switch --no-nom --hostname macos --update` for `fu`.
+- macOS: `tack update` then `nh darwin switch --no-nom --hostname macos .` for `fu`.
 
 If an installed alias still invokes the removed release updater, activate this
 configuration once with `fr`, then open a new shell when ready to deploy.
