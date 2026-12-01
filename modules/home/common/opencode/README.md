@@ -21,14 +21,15 @@ previous Nix-store links are replaced with mutable files, retaining their data.
 
 ## Model router
 
-The shared global default is `openai/auto` (Auto), reconciled for existing
+The shared global default is `openai/auto` (Codex Auto), reconciled for existing
 mutable configs as well as new ones; activation replaces any global model value.
 Project and session model selections can override it. The alias is available
 only when OpenAI and an eligible family model are active; otherwise OpenCode falls back to another
 available text model.
-An independently selectable `anthropic/auto` is also added when Anthropic is
-connected and has an eligible Claude model. It routes only within Anthropic;
-selecting either alias does not switch providers or inspect subscription quota.
+An independently selectable `claude-agent/auto` (Claude Auto) is added when Claude Agent is
+connected and has an eligible model. Select it to use the Claude Agent
+subscription; `anthropic` uses separate API credentials and is not routed.
+Selecting either alias does not switch providers or inspect subscription quota.
 OpenAI remains the global default.
 The server plugin sends the admitted user message text to the
 fixed `127.0.0.1:8000/v1/systemone` D3 classifier and caches its selection for
@@ -59,10 +60,11 @@ independently from its own prompt. This is not a guarantee that every child
 inherits the parent selection. The alias is added to the active model inventory,
 not provider configuration; the reconciler removes only its exact old managed alias.
 If `openai/auto` already exists, it is left untouched and model routing is disabled.
-The same ownership rule applies independently to `anthropic/auto`. Its fallback
-is the newest eligible Opus, otherwise Sonnet, Haiku, then Fable. Standard
-release IDs only are considered; dated snapshots and fast variants are excluded.
-Only catalog variants with an Anthropic effort setting are routed as efforts.
+The same ownership rule applies independently to `claude-agent/auto`. Its
+classifier fallback is Opus, otherwise Sonnet, Haiku, then Fable. Moving family
+aliases are preferred; otherwise the newest standard release is used, including
+`[1m]` releases. Dated snapshots and fast variants are excluded. Only catalog
+variants with an effort setting are routed as efforts.
 
 ## Shared unstable package
 

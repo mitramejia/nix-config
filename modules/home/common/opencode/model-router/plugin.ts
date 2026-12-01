@@ -6,21 +6,21 @@ return Plugin.define({
   id: "local.model-router",
   async setup(ctx) {
     const turns = new Map<string, { id: string; explicit: boolean; deadline: number; route: Promise<{ selected: Decision; snapshot: Candidate[] }>; effort?: Promise<string | undefined> }>()
-    const ownsAuto = new Set<"openai" | "anthropic">()
+    const ownsAuto = new Map<"openai" | "claude-agent", string>()
     await ctx.model.transform((models) => {
       ownsAuto.clear()
-      for (const provider of ["openai", "anthropic"] as const) {
+      for (const provider of ["openai", "claude-agent"] as const) {
         const available = candidates(models.list(provider), false, provider)
         const base = available[0] && models.get(provider, available[0].id)
         if (!base || models.get(provider, "auto")) continue
         models.update(provider, "auto", (model) => {
-          Object.assign(model, structuredClone(base), { name: "Auto" })
-          ownsAuto.add(provider)
+          Object.assign(model, structuredClone(base), { name: provider === "openai" ? "Codex Auto" : "Claude Auto" })
+          ownsAuto.set(provider, base.id)
         })
       }
     })
     await ctx.session.hook("experimental.model.resolve", async (event) => {
-      const provider = event.model.providerID === "openai" ? "openai" : event.model.providerID === "anthropic" ? "anthropic" : undefined
+      const provider = event.model.providerID === "openai" ? "openai" : event.model.providerID === "claude-agent" ? "claude-agent" : undefined
       if (!provider || !ownsAuto.has(provider) || event.kind !== "primary" || event.model.id !== "auto") return
       const key = `${provider}:${event.sessionID}`
       let user
@@ -52,19 +52,34 @@ return Plugin.define({
         if (turns.size > routerConfig.maxCachedTurns) turns.delete(turns.keys().next().value!)
       }
       const { selected, snapshot } = await turn.route
-      if (!ownsAuto.has(provider) || turns.get(key) !== turn || !selected) return
+      if (!ownsAuto.has(provider) || turns.get(key) !== turn) return
       const explicit = event.model.variant === "default" ? undefined : event.model.variant
-      const original = snapshot.find((candidate) => candidate.id === selected.model)
+      const original = snapshot.find((candidate) => candidate.id === selected?.model)
       if (!explicit && turn.explicit && original && original.efforts.length) {
         turn.effort ??= deps.selectEffort(user.text, original, port, turn.deadline)
       }
-      const effort = explicit ?? selected.effort ?? (turn.effort && await turn.effort)
+      const effort = explicit ?? selected?.effort ?? (turn.effort && await turn.effort)
       try {
         const latest = (await ctx.session.context({ sessionID: event.sessionID })).findLast((message) =>
           message.type === "user" || message.type === "synthetic" || message.type === "idle")
         if (latest?.type !== "user" || latest.id !== turn.id || !ownsAuto.has(provider) || turns.get(key) !== turn) return
-        const current = candidates((await ctx.model.list()).data, true, provider).find((candidate) => candidate.id === selected.model)
+        const models = (await ctx.model.list()).data
+        const backing = ownsAuto.get(provider)
+        // Only substitute the exact model copied into our alias, never another
+        // candidate or a native alias. A missing/disabled backing stays unknown.
+        const alias = models.find((model) => model.providerID === provider && model.id === "auto")
+        const id = selected?.model ?? (alias?.modelID === backing ? backing : undefined)
+        const current = candidates(models, true, provider).find((candidate) => candidate.id === id)
         if (!ownsAuto.has(provider) || turns.get(key) !== turn || !current) return
+        if (!selected) {
+          const base = models.find((model) => model.providerID === provider && model.id === current.id)
+          event.model = {
+            providerID: event.model.providerID,
+            id: current.id as typeof event.model.id,
+            ...(explicit && base?.variants.some((variant) => variant.id === explicit) ? { variant: event.model.variant } : {}),
+          }
+          return
+        }
         if (effort && original?.efforts.includes(effort) && !current.efforts.includes(effort)) return
         const route = decision(current, effort, explicit)
         if (!route) return

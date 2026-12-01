@@ -25,22 +25,27 @@ test("catalog selects newest eligible standard release per family", () => {
   expect(candidates([])).toEqual([])
 })
 
-test("Anthropic catalog selects standard connected Claude families and actual effort variants", () => {
+test("Claude Agent catalog selects family aliases and versioned releases with actual effort variants", () => {
   const claude = (id: string, overrides: Partial<CatalogModel> = {}) => model(id, {
-    providerID: "anthropic",
+    providerID: "claude-agent",
     variants: [{ id: "high", settings: { thinking: { type: "adaptive" }, effort: "high" } },
       { id: "on", settings: { thinking: { type: "enabled", budgetTokens: 16000 } } }],
     ...overrides,
   })
   const selected = candidates([
     claude("claude-opus-4-9"), claude("claude-opus-4-10"), claude("claude-sonnet-5"),
-    claude("claude-haiku-4-5"), claude("claude-fable-5-2"), claude("claude-opus-5-fast"),
+    claude("haiku"), claude("opus"), claude("sonnet"), claude("claude-fable-5-2[1m]"), claude("claude-opus-5-fast"),
     claude("claude-opus-5-20260101"), claude("claude-opus-9", { enabled: false }),
     claude("claude-sonnet-9", { status: "beta" }), claude("claude-opus-10", { modelID: "other" }),
     model("gpt-9-terra"),
-  ], false, "anthropic")
-  expect(selected.map((item) => item.id)).toEqual(["claude-opus-4-10", "claude-sonnet-5", "claude-haiku-4-5", "claude-fable-5-2"])
+  ], false, "claude-agent")
+  expect(selected.map((item) => item.id)).toEqual(["opus", "sonnet", "haiku", "claude-fable-5-2[1m]"])
   expect(selected[0].efforts).toEqual(["high"])
+  expect(candidates([
+    claude("opus", { enabled: false }), claude("claude-opus-4-6"),
+    claude("fable", { status: "deprecated" }), claude("claude-fable-5-1"), claude("claude-fable-5-2[1m]"),
+    claude("claude-opus-9", { providerID: "anthropic" }),
+  ], false, "claude-agent").map((item) => item.id)).toEqual(["claude-opus-4-6", "claude-fable-5-2[1m]"])
 })
 
 test("latest and full inventories retain the same candidate metadata", () => {

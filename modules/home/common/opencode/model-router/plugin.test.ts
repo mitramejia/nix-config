@@ -9,11 +9,12 @@ test("Model router owns and caches each provider independently", async () => {
   const make = (providerID: string, id: string) => ({
     id, modelID: id, providerID, name: id, enabled: true,
     capabilities: { tools: true, input: ["text"], output: ["text"] },
-    variants: [{ id: "high", settings: providerID === "anthropic" ? { effort: "high" } : { reasoningEffort: "high" } }],
+    variants: [{ id: "high", settings: providerID === "claude-agent" ? { effort: "high" } : { reasoningEffort: "high" } }],
   })
   const inventory: Record<string, Record<string, any>> = {
     openai: { "gpt-6-terra": make("openai", "gpt-6-terra") },
-    anthropic: { "claude-opus-4-6": make("anthropic", "claude-opus-4-6"), "claude-sonnet-4-6": make("anthropic", "claude-sonnet-4-6") },
+    "claude-agent": { opus: make("claude-agent", "opus"), haiku: make("claude-agent", "haiku") },
+    anthropic: { "claude-opus-4-6": make("anthropic", "claude-opus-4-6") },
   }
   let transform: any, hook: any
   const snapshots: string[][] = []
@@ -31,29 +32,69 @@ test("Model router owns and caches each provider independently", async () => {
     update: (provider: string, id: string, fn: any) => { const item = {}; fn(item); inventory[provider][id] = { ...item, id } },
   }
   transform(editor)
-  expect(inventory.anthropic.auto.modelID).toBe("claude-opus-4-6")
+  expect(inventory.openai.auto.name).toBe("Codex Auto")
+  expect(inventory["claude-agent"].auto.name).toBe("Claude Auto")
+  expect(inventory.openai.auto.id).toBe("auto")
+  expect(inventory["claude-agent"].auto.id).toBe("auto")
+  expect(inventory["claude-agent"].auto.modelID).toBe("opus")
+  expect(inventory.anthropic.auto).toBeUndefined()
   const event = (providerID: string, id = "auto", variant = "default") => ({ sessionID: "s", kind: "primary", model: { providerID, id, variant } })
-  const a = event("anthropic"), o = event("openai")
-  await hook(a); await hook(o); await hook(event("anthropic"))
-  expect(a.model).toEqual({ providerID: "anthropic", id: "claude-sonnet-4-6", variant: "high" })
+  const a = event("claude-agent"), o = event("openai")
+  await hook(a); await hook(o); await hook(event("claude-agent"))
+  expect(a.model).toEqual({ providerID: "claude-agent", id: "haiku", variant: "high" })
   expect(o.model).toEqual({ providerID: "openai", id: "gpt-6-terra", variant: "high" })
-  expect(snapshots).toEqual([["claude-opus-4-6", "claude-sonnet-4-6"], ["gpt-6-terra"]])
-  const explicit = event("anthropic", "claude-opus-4-6")
+  expect(snapshots).toEqual([["opus", "haiku"], ["gpt-6-terra"]])
+  const unrelated = event("anthropic")
+  await hook(unrelated)
+  expect(unrelated).toEqual(event("anthropic"))
+  const explicit = event("claude-agent", "opus")
   await hook(explicit)
-  expect(explicit).toEqual(event("anthropic", "claude-opus-4-6"))
-  delete inventory.anthropic["claude-sonnet-4-6"]
-  const removed = event("anthropic")
+  expect(explicit).toEqual(event("claude-agent", "opus"))
+  delete inventory["claude-agent"].haiku
+  const removed = event("claude-agent")
   await hook(removed)
-  expect(removed).toEqual(event("anthropic"))
+  expect(removed).toEqual(event("claude-agent"))
   delete inventory.openai.auto
-  inventory.anthropic.auto = { id: "auto", name: "native" }
+  inventory["claude-agent"].auto = { id: "auto", name: "native" }
   transform(editor)
-  const native = event("anthropic")
+  expect(inventory["claude-agent"].auto.name).toBe("native")
+  const native = event("claude-agent")
   await hook(native)
-  expect(native).toEqual(event("anthropic"))
+  expect(native).toEqual(event("claude-agent"))
   const stillOpenAI = event("openai")
   await hook(stillOpenAI)
   expect(stillOpenAI.model.id).toBe("gpt-6-terra")
+})
+
+test("Claude Agent classifier failure resolves its own backing model", async () => {
+  const base = {
+    id: "haiku", modelID: "haiku", providerID: "claude-agent", name: "Haiku", enabled: true,
+    capabilities: { tools: true, input: ["text"], output: ["text"] }, variants: [{ id: "special", settings: {} }],
+  }
+  const inventory: Record<string, any> = { haiku: base }
+  let transform: any, hook: any
+  await createModelRouter(8000, 5000, {
+    now: Date.now, selectRoute: async () => undefined, selectEffort: async () => undefined,
+  }).setup({
+    model: { transform: async (fn: any) => { transform = fn }, list: async () => ({ data: Object.values(inventory) }) },
+    session: { hook: async (_: string, fn: any) => { hook = fn }, context: async () => [{ type: "user", id: "1", text: "task" }] },
+  } as any)
+  transform({
+    list: (provider: string) => provider === "claude-agent" ? Object.values(inventory) : [],
+    get: (provider: string, id: string) => provider === "claude-agent" ? inventory[id] : undefined,
+    update: (_: string, id: string, fn: any) => { const item = {}; fn(item); inventory[id] = { ...item, id } },
+  })
+  expect(inventory.auto.modelID).toBe("haiku")
+  const event = { sessionID: "s", kind: "primary", model: { providerID: "claude-agent", id: "auto", variant: "default" } }
+  await hook(event)
+  expect(event.model).toEqual({ providerID: "claude-agent", id: "haiku" })
+  const variant = { sessionID: "s", kind: "primary", model: { providerID: "claude-agent", id: "auto", variant: "special" } }
+  await hook(variant)
+  expect(variant.model).toEqual({ providerID: "claude-agent", id: "haiku", variant: "special" })
+  inventory.haiku.enabled = false
+  const missing = { sessionID: "s", kind: "primary", model: { providerID: "claude-agent", id: "auto", variant: "default" } }
+  await hook(missing)
+  expect(missing.model.id).toBe("auto")
 })
 
 test("Model router caches model and effort per admitted turn, validates current inventory and bypasses wakes", async () => {
@@ -143,7 +184,7 @@ test("Model router caches model and effort per admitted turn, validates current 
     messages = [{ type: "user", id: "C", text: "invalid" }]
     const fallback = event()
     await hooks["experimental.model.resolve"](fallback)
-    expect(fallback).toEqual(event())
+    expect(fallback.model.id).toBe("gpt-6.1-terra")
     inventory.auto = { id: "auto", name: "native" }
     transform(editor)
     const native = event()

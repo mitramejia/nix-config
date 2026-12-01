@@ -155,8 +155,10 @@
       @RECONCILER@ "$fixture/disabled" @INTENT_FILE@
       node -e '
         const assert = require("assert");
+        const intent = require("@INTENT_FILE@");
         const cli = require("./fixture/disabled/cli.json");
-        assert.deepEqual(cli.plugins, ["-vimcode@git+https://github.com/oribarilan/vimcode.git#v0.19.1", {package: "local-plugin", options: {enabled: false}}]);
+        const otherManagedPlugins = intent[1].plugins.filter((plugin) => !plugin.startsWith("vimcode@git+https://github.com/oribarilan/vimcode.git"));
+        assert.deepEqual(cli.plugins, ["-vimcode@git+https://github.com/oribarilan/vimcode.git#v0.19.1", {package: "local-plugin", options: {enabled: false}}, ...otherManagedPlugins]);
         assert.equal(cli.mouse, false);
       '
       rm "$fixture/cli.json"

@@ -50,7 +50,10 @@
   localPluginsCheck = import ./opencode/local-plugins-check.nix {inherit pkgs unstablePkgs config upstreamPackage;};
   json = pkgs.formats.json {};
   mcpServers = (import ./opencode-mcp-servers.nix {inherit lib;}).opencode;
-  tuiPlugins = ["vimcode@git+https://github.com/oribarilan/vimcode.git#v0.19.1"];
+  tuiPlugins = [
+    "vimcode@git+https://github.com/oribarilan/vimcode.git#v0.19.1"
+    "${config.xdg.configHome}/opencode/model-router-tui"
+  ];
   cliTheme = {
     name = "system";
     mode = "system";
@@ -230,6 +233,8 @@ in {
           "model-router/policy.ts" = "${./opencode}/model-router/policy.ts";
           "model-router/routing.ts" = "${./opencode}/model-router/routing.ts";
           "model-router/transport.ts" = "${./opencode}/model-router/transport.ts";
+          "model-router-tui/tui.tsx" = "${./opencode}/model-router-tui/tui.tsx";
+          "model-router-tui/model.ts" = "${./opencode}/model-router-tui/model.ts";
           "plugins/herdr-agent-state/tui.ts" = ./opencode/plugins/herdr-agent-state/tui.ts;
         });
 

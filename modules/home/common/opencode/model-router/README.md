@@ -7,16 +7,17 @@ decisions live in `policy.ts`, routing descriptions in `routing.ts`, and the
 loopback D3 protocol in `transport.ts`. Local defaults and protocol bounds are
 in `config.ts`; no credentials belong there.
 
-Auto considers one enabled, active, text/tool chat release per family, ordered
+Codex Auto (`openai/auto`) considers one enabled, active, text/tool chat release per family, ordered
 Terra, Sol, Luna, Astra. IDs must match `gpt-<numeric version>-<family>` exactly;
 snapshots, previews, specialist and fast/flex/pro suffixes, aliases and unrelated
 families are excluded. Versions compare numerically, not lexically. If Terra is
 missing the first remaining family in that order backs the alias; with no eligible
 model or an existing native `openai/auto`, the plugin does not create one.
-Separately, `anthropic/auto` uses the same eligibility checks for standard
-`claude-<family>-<major>[-<minor>]` releases, in Opus, Sonnet, Haiku, Fable
-order. Dated snapshots and specialist suffixes are excluded. It only considers
-connected Anthropic models and their actual effort-setting variants; budget or
+Separately, Claude Auto (`claude-agent/auto`) uses active Claude Agent subscription models in
+Opus, Sonnet, Haiku, Fable order. Moving family aliases are preferred; otherwise
+the newest `claude-<family>-<major>[-<minor>]` release is used, including
+the `[1m]` suffix. Dated snapshots and specialist suffixes are excluded. It only considers
+Claude Agent models and their actual effort-setting variants; budget or
 toggle variants are not treated as efforts. A native alias wins independently
 for each provider. Routing never changes providers or reads subscription quota.
 
@@ -25,11 +26,18 @@ captures candidates and their supported effort variants per provider for the who
 Later catalog changes affect the next turn, not an in-flight decision. Explicit
 effort overrides are checked against that snapshot; synthetic wakes, auxiliary
 requests and explicit models bypass routing. Classification uses loopback D3,
-a shared five-second deadline and a 4,000-character state cap. Failure leaves
-the alias backing model in place. Model descriptions include catalog names, IDs,
+a shared five-second deadline and a 4,000-character state cap. On classifier
+failure, a primary request resolves to the alias's exact backing candidate when
+it is still available; otherwise the alias is left unchanged. Model descriptions include catalog names, IDs,
 text/tool support and untiered input/output prices when available; prices are not
 quality claims and do not account for caching or long-context pricing. Effort
 descriptions express approximate complexity and resource tradeoffs.
+
+The TUI sidebar reports the model recorded on the latest assistant message for
+the current turn, not the prompt's selected alias. It shows `unknown` before
+an assistant message exists or when the recorded model is an unresolved `auto`
+alias. This is the model recorded by OpenCode, not independent evidence of
+which model a remote provider ultimately served.
 
 ## Discovery and freshness
 

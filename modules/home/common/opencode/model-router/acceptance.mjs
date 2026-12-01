@@ -303,6 +303,14 @@ try {
     assert(classifierRequests.length > 0)
     assert.equal(classifierRequests[0].body.state, prompt)
     assert.equal(dispatches.at(-1).body.model, "gpt-6-luna")
+    const routed = await api(`/api/session/${id}/context`)
+    assert.equal(routed.findLast(message => message.type === "assistant")?.model?.id, "gpt-6-luna")
+    classifierMode = "invalid"
+    await api(`/api/session/${id}/prompt`, { text: "Classifier fallback prompt" })
+    await waitForDispatch(4)
+    const fallback = await api(`/api/session/${id}/context`)
+    assert.equal(fallback.findLast(message => message.type === "assistant")?.model?.id, "gpt-6.1-terra")
+    console.log("PASS API assistant models for routed and fallback turns")
     console.log("PASS synthetic wake and subsequent real prompt")
   } catch (error) {
     failures++
