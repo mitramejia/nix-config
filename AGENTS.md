@@ -4,6 +4,7 @@ Guidance for automated agents working in this Nix config. Keep changes small, de
 
 ## Repository map
 - `flake.nix`: entry point; defines the two host records, outputs, and shared `specialArgs`.
+- `.tack/`: input pins (Tack; no `flake.lock`). Resolve an input's source with `nix eval --raw --impure --expr '(import ./.tack).<name>.outPath'`.
 - `hosts/nixos`: NixOS hardware and machine-only state.
 - `hosts/macos`: macOS hostname, state, and machine-only application exceptions.
 - `modules/nixos`: reusable NixOS system configuration.
