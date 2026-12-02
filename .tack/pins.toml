@@ -14,6 +14,7 @@ nixpkgs = "nixpkgs"
 
 [inputs.claude-desktop]
 url = "github:poeck/claude-desktop-nix-flake"
+group = "desktop"
 frozen = "55ba585546fe222bf18f391a98c1ee60f79684d2"
 
 [inputs.claude-desktop.follows]
@@ -33,6 +34,7 @@ nixpkgs = "nixpkgs"
 
 [inputs.direnv-instant]
 url = "github:Mic92/direnv-instant"
+group = "tools"
 
 [inputs.direnv-instant.follows]
 nixpkgs = "nixpkgs"
@@ -45,6 +47,7 @@ type = "fetch"
 [inputs.firefox-addons]
 dir = "pkgs/firefox-addons"
 url = "git+https://gitlab.com/rycee/nur-expressions.git?dir=pkgs/firefox-addons&ref=master"
+group = "browser"
 
 [inputs.firefox-addons.follows]
 nixpkgs = "nixpkgs"
@@ -89,6 +92,7 @@ type = "fetch"
 
 [inputs.nix-flatpak]
 url = "github:gmodena/nix-flatpak"
+group = "desktop"
 tag = "v{version}"
 
 [inputs.nix-homebrew]
@@ -138,6 +142,7 @@ nixpkgs = "nixpkgs"
 
 [inputs.zen-browser]
 url = "github:0xc000022070/zen-browser-flake/main"
+group = "browser"
 
 [inputs.zen-browser.follows]
 home-manager = "home-manager"
