@@ -29,7 +29,7 @@
     alpine
     code-cursor
     jetbrains-toolbox
-    (callPackage ./xtool.nix {})
+    (callPackage ./xtool.nix {source = inputs.xtool;})
     # Swift 6.4 packages SwiftPM separately; xtool needs swift sdk/build.
     unstablePkgs.swiftpm
     libimobiledevice

@@ -1,5 +1,6 @@
 {
   config,
+  inputs,
   lib,
   pkgs,
   unstablePkgs,
@@ -51,7 +52,7 @@
   json = pkgs.formats.json {};
   mcpServers = (import ./opencode-mcp-servers.nix {inherit lib;}).opencode;
   tuiPlugins = [
-    "vimcode@git+https://github.com/oribarilan/vimcode.git#v0.19.1"
+    "vimcode@git+https://github.com/oribarilan/vimcode.git#${inputs.vimcode.tag}"
     "${config.xdg.configHome}/opencode/model-router-tui"
   ];
   cliTheme = {

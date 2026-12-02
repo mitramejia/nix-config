@@ -1,4 +1,5 @@
 {
+  inputs,
   lib,
   pkgs,
   unstablePkgs,
@@ -20,22 +21,13 @@
     ];
     text = builtins.readFile ./scripts/hdl;
   };
-  vimHerdrNavigation = pkgs.fetchFromGitHub {
-    owner = "paulbkim-dev";
-    repo = "vim-herdr-navigation";
-    rev = "820d48f5d9c9a7dece6a4bebfa3982ec30bbfbb7";
-    hash = "sha256-qn69GDH3kCSYm9x/it3EyJqZiwQoK3pnwdfATeSwJ38=";
-  };
+  vimHerdrNavigation = inputs.vim-herdr-navigation;
+  # Frozen Tack pin: bump with `tack update herdr-auto-title`, then vendorHash.
   autoTitle = pkgs.buildGoModule {
     pname = "herdr-auto-title";
-    version = "0.18.0";
-    src = pkgs.fetchFromGitHub {
-      owner = "kryptamine";
-      repo = "herdr-auto-title";
-      rev = "v0.18.0";
-      hash = "sha256-HhzsksVi8e5hT45ZI8SfoqeYXZ8PSchV/XE4MTVDUfk=";
-    };
-    vendorHash = "sha256-QxFp1b7pf7bn3Hh0hyaj8ke5Z61N+WwjhHt3pFiapTs=";
+    inherit (inputs.herdr-auto-title) version;
+    src = inputs.herdr-auto-title;
+    vendorHash = "sha256-UfIpYaA2eIRl29fhi7ESEoHEsyiXmEZ4MO78T0Q6OCs=";
     subPackages = ["cmd/herdr-auto-title"];
     # `plugin link` only registers the manifest (unlike `plugin install`,
     # it neither builds nor starts it). Keep its relative commands usable.

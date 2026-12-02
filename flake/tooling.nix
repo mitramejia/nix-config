@@ -46,7 +46,7 @@
     tack = (mkUnstablePkgs host.system).tack;
   in
     assert nixpkgs.lib.assertMsg (nixpkgs.lib.versions.major tack.version == "2") "fu requires Tack 2.x";
-    assert nixpkgs.lib.assertMsg (builtins.any (installed: installed.drvPath == tack.drvPath) home.home.packages) "Tack must be installed in the Home Manager profile";
+    assert nixpkgs.lib.assertMsg (builtins.any (installed: (installed.unwrapped or installed).drvPath == tack.drvPath) home.home.packages) "Tack must be installed in the Home Manager profile";
       pkgs.runCommand "tack-config-check" {} "touch $out";
   commonChecks = host: home: {
     ai-tools-source = aiToolsCheck host home;

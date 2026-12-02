@@ -3,11 +3,27 @@
 
   outputs = {self}: let
     pins = import ./.tack;
-    # Consumers of non-flake fetch pins expect the flake-style outPath field.
+    # Fetch pins resolve to bare store paths. Give them the flake-style outPath
+    # plus the locked rev, tag and version so modules never read the lock file.
+    pinLock = builtins.fromJSON (builtins.readFile ./.tack/pins.lock.json);
+    # Pick non-flake pins from their declaration; checking pin values would
+    # fetch every source just to learn its type.
+    pinDeclarations = (builtins.fromTOML (builtins.readFile ./.tack/pins.toml)).inputs;
+    fetchPinNames = builtins.filter (name:
+      builtins.elem (pinDeclarations.${name}.type or "flake") ["fetch" "fixed"])
+    (builtins.attrNames pinDeclarations);
     fetchPinInputs = builtins.listToAttrs (map (name: {
-      inherit name;
-      value = {outPath = pins.${name};};
-    }) ["homebrew-bundle" "homebrew-cask" "homebrew-core" "cursor-plugins" "expo-skills" "mattpocock-skills"]);
+        inherit name;
+        value =
+          {outPath = pins.${name};}
+          // builtins.intersectAttrs {
+            rev = null;
+            tag = null;
+            version = null;
+          }
+          pinLock.${name};
+      })
+      fetchPinNames);
     inputs = pins // fetchPinInputs;
     inherit (inputs) darwin nixpkgs;
     hosts = {

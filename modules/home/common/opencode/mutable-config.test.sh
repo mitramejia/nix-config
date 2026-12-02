@@ -102,7 +102,7 @@
          assert(!("plugin" in tui));
          assert(tui.plugins.includes("user-plugin@1"));
          assert(!tui.plugins.includes("@leohenon/opencode-vim-plugin"));
-         assert.deepEqual(tui.plugins.filter((plugin) => (plugin.package ?? plugin).startsWith("vimcode@git+https://github.com/oribarilan/vimcode.git")), [{package: "vimcode@git+https://github.com/oribarilan/vimcode.git#v0.19.1", options: {keep: "vimcode"}}]);
+         assert.deepEqual(tui.plugins.filter((plugin) => (plugin.package ?? plugin).startsWith("vimcode@git+https://github.com/oribarilan/vimcode.git")), [{package: intent[1].plugins.find((plugin) => plugin.startsWith("vimcode@git+https://github.com/oribarilan/vimcode.git#")), options: {keep: "vimcode"}}]);
        '
       cp "$fixture/cli.json" before-cli.json
       cp "$fixture/opencode.json" before-opencode.json
@@ -158,7 +158,7 @@
         const intent = require("@INTENT_FILE@");
         const cli = require("./fixture/disabled/cli.json");
         const otherManagedPlugins = intent[1].plugins.filter((plugin) => !plugin.startsWith("vimcode@git+https://github.com/oribarilan/vimcode.git"));
-        assert.deepEqual(cli.plugins, ["-vimcode@git+https://github.com/oribarilan/vimcode.git#v0.19.1", {package: "local-plugin", options: {enabled: false}}, ...otherManagedPlugins]);
+        assert.deepEqual(cli.plugins, ["-" + intent[1].plugins.find((plugin) => plugin.startsWith("vimcode@git+https://github.com/oribarilan/vimcode.git#")), {package: "local-plugin", options: {enabled: false}}, ...otherManagedPlugins]);
         assert.equal(cli.mouse, false);
       '
       rm "$fixture/cli.json"

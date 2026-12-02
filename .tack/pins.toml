@@ -1,27 +1,32 @@
 [inputs.agent-skills]
 url = "github:Kyure-A/agent-skills-nix"
+group = "skills"
 
 [inputs.agent-skills.follows]
 nixpkgs = "nixpkgs"
 
 [inputs.ardia]
 url = "github:Yucklys/ardia-flake"
+group = "desktop"
 
 [inputs.ardia.follows]
 nixpkgs = "nixpkgs"
 
 [inputs.claude-desktop]
-url = "github:poeck/claude-desktop-nix-flake/55ba585546fe222bf18f391a98c1ee60f79684d2"
+url = "github:poeck/claude-desktop-nix-flake"
+frozen = "55ba585546fe222bf18f391a98c1ee60f79684d2"
 
 [inputs.claude-desktop.follows]
 nixpkgs = "nixpkgs-unstable"
 
 [inputs.cursor-plugins]
 url = "github:cursor/plugins"
+group = "skills"
 type = "fetch"
 
 [inputs.darwin]
 url = "github:nix-darwin/nix-darwin/nix-darwin-26.05"
+group = "core"
 
 [inputs.darwin.follows]
 nixpkgs = "nixpkgs"
@@ -34,6 +39,7 @@ nixpkgs = "nixpkgs"
 
 [inputs.expo-skills]
 url = "github:expo/skills"
+group = "skills"
 type = "fetch"
 
 [inputs.firefox-addons]
@@ -45,67 +51,87 @@ nixpkgs = "nixpkgs"
 
 [inputs.home-manager]
 url = "github:nix-community/home-manager/release-26.05"
+group = "core"
 
 [inputs.home-manager.follows]
 nixpkgs = "nixpkgs"
 
 [inputs.homebrew-bundle]
 url = "github:homebrew/homebrew-bundle"
+group = "homebrew"
 type = "fetch"
 
 [inputs.homebrew-cask]
 url = "github:homebrew/homebrew-cask"
+group = "homebrew"
 type = "fetch"
 
 [inputs.homebrew-core]
 url = "github:homebrew/homebrew-core"
+group = "homebrew"
 type = "fetch"
 
 [inputs.hyprland]
 url = "github:hyprwm/Hyprland"
+group = "desktop"
 
 [inputs.hyprmod]
 url = "github:BlueManCZ/hyprmod"
+group = "desktop"
 
 [inputs.hyprmod.follows]
 nixpkgs = "nixpkgs-unstable"
 
 [inputs.mattpocock-skills]
 url = "github:mattpocock/skills"
+group = "skills"
 type = "fetch"
 
 [inputs.nix-flatpak]
-url = "github:gmodena/nix-flatpak/v0.8.0"
+url = "github:gmodena/nix-flatpak"
+tag = "v{version}"
 
 [inputs.nix-homebrew]
 url = "github:zhaofengli-wip/nix-homebrew"
+group = "homebrew"
 
 [inputs.nixpkgs]
 url = "github:nixos/nixpkgs/nixos-26.05"
+group = "core"
 
 [inputs.nixpkgs-kernel]
 url = "github:nixos/nixpkgs/c67afa6adaf99e9b3af8f3432e6c084ffdfc252d"
+group = "core"
 
 [inputs.nixpkgs-unstable]
 url = "github:nixos/nixpkgs/nixpkgs-unstable"
+group = "core"
 
 [inputs.nixvim]
 url = "github:nix-community/nixvim/nixos-26.05"
+group = "core"
 
 [inputs.nixvim.follows]
 nixpkgs = "nixpkgs"
 
 [inputs.noctalia]
 url = "github:noctalia-dev/noctalia-shell"
+group = "desktop"
+
+# noctalia otherwise downloads a second full nixpkgs-unstable tarball.
+[inputs.noctalia.follows]
+nixpkgs = "nixpkgs-unstable"
 
 [inputs.noctalia-greeter]
 url = "github:noctalia-dev/noctalia-greeter"
+group = "desktop"
 
 [inputs.noctalia-greeter.follows]
 nixpkgs = "nixpkgs"
 
 [inputs.stylix]
 url = "github:danth/stylix/release-26.05"
+group = "desktop"
 
 [inputs.stylix.follows]
 nixpkgs = "nixpkgs"
@@ -119,6 +145,45 @@ nixpkgs = "nixpkgs-unstable"
 
 [inputs.superwhisper]
 url = "github:superultrainc/superwhisper-linux-releases"
+group = "desktop"
 
 [inputs.superwhisper.follows]
 nixpkgs = "nixpkgs"
+
+[inputs.vimcode]
+url = "github:oribarilan/vimcode"
+group = "tools"
+type = "fetch"
+tag = "v{version}"
+
+[inputs.vim-herdr-navigation]
+url = "github:paulbkim-dev/vim-herdr-navigation"
+group = "tools"
+type = "fetch"
+
+[inputs.herdr-auto-title]
+url = "github:kryptamine/herdr-auto-title"
+group = "tools"
+type = "fetch"
+tag = "v{version}"
+frozen = "4a42ea1b8edc2c5e5259089f4ee8a1f11f8a4e37"
+
+[inputs.scmpuff]
+url = "github:mroth/scmpuff"
+group = "tools"
+type = "fetch"
+tag = "v{version}"
+frozen = "a3a421ed20655c0ff20dd7319c66da48cb42c5bb"
+
+[inputs.xtool]
+url = "https://github.com/xtool-org/xtool/releases/download/{tag}/xtool-x86_64.AppImage"
+group = "tools"
+type = "fixed"
+unpack = "file"
+tag = "{version}"
+tags_from = "github:xtool-org/xtool"
+
+# Share flake-parts across pins. nixpkgs and systems stay per-pin: hyprland
+# brings Linux-only systems and its own cache-matched nixpkgs.
+[all_follow]
+flake-parts = "flake-parts"

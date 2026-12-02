@@ -1,17 +1,38 @@
 {
+  inputs,
+  lib,
   pkgs,
   unstablePkgs,
   ...
 }: let
-  scmpuff070 = pkgs.scmpuff.overrideAttrs (old: rec {
-    version = "0.7.0";
-
-    src = pkgs.fetchFromGitHub {
-      owner = "mroth";
-      repo = "scmpuff";
-      rev = "v${version}";
-      hash = "sha256-PrnZYk0moWH46AT5njQPk7kVOQaktwVbOGMAX307tyY=";
+  # Tack uses GITHUB_TOKEN/GH_TOKEN to avoid anonymous GitHub rate limits.
+  # Borrow gh's keyring token per run; no secret is written to the store.
+  tack = let
+    unwrapped = unstablePkgs.tack;
+  in
+    pkgs.symlinkJoin {
+      name = "tack-${unwrapped.version}";
+      inherit (unwrapped) version meta;
+      paths = [unwrapped];
+      passthru = {inherit unwrapped;};
+      postBuild = ''
+        rm "$out/bin/tack"
+        cat > "$out/bin/tack" <<'WRAPPER'
+        #!${pkgs.runtimeShell}
+        if [ -z "''${GITHUB_TOKEN:-}''${GH_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
+          token=$(gh auth token 2>/dev/null) && [ -n "$token" ] && export GH_TOKEN="$token"
+          unset token
+        fi
+        exec ${lib.getExe unwrapped} "$@"
+        WRAPPER
+        chmod +x "$out/bin/tack"
+      '';
     };
+  # Stable nixpkgs lags upstream. Frozen Tack pin: bump with
+  # `tack update scmpuff`, then refresh vendorHash.
+  scmpuffPinned = pkgs.scmpuff.overrideAttrs (old: {
+    inherit (inputs.scmpuff) version;
+    src = inputs.scmpuff;
 
     vendorHash = "sha256-Uu3tZhIoYPq4QWc63Y5cPNa+MZtFklwuZyUc0CJLlXc=";
 
@@ -61,13 +82,13 @@ in {
       alejandra
       statix
       lazydocker
-      scmpuff070
+      scmpuffPinned
       act
       actionlint
       # Stable still ships devenv 2.1; use unstable for the 2.4 release.
       unstablePkgs.devenv
       # Stable ships Tack 1.x; fu requires the 2.x pin resolver.
-      unstablePkgs.tack
+      tack
       just
       docker-compose
       lmstudio
