@@ -2,7 +2,7 @@
 export const routerConfig = {
   port: 8000,
   budgetMs: 5000,
-  maxCachedTurns: 256,
+  maxPinnedSessions: 256,
   classifier: "vllm-sr/d3-lite",
   maxOptions: 8,
   maxState: 4000,
@@ -14,7 +14,7 @@ export const routerConfig = {
 function validateConfig(config: typeof routerConfig): void {
   if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535 ||
       !Number.isInteger(config.maxOptions) || config.maxOptions < 2 || config.maxOptions > 8 ||
-      [config.budgetMs, config.maxCachedTurns, config.maxState, config.maxDescription, config.maxResponse]
+      [config.budgetMs, config.maxPinnedSessions, config.maxState, config.maxDescription, config.maxResponse]
         .some((value) => !Number.isSafeInteger(value) || value < 1) ||
       !config.classifier) {
     throw new Error("Invalid model router configuration")

@@ -270,7 +270,7 @@ try {
       assert(response.ok, `${route}: ${response.status} ${text}`)
       return text ? JSON.parse(text).data : null
     }
-    async function waitForDispatch(count) {
+    async function waitForDispatch(id, count) {
       const deadline = Date.now() + 15000
       while (Date.now() < deadline) {
         if (dispatches.length >= count) {
@@ -282,39 +282,54 @@ try {
       }
       throw new Error(`dispatch/idle timeout: ${JSON.stringify({ context: await api(`/api/session/${id}/context`), stderr })}`)
     }
-    const created = await api("/api/session", { title: "fixture", model: { id: "gpt-6.1-terra", providerID: "openai" } })
-    const id = created.id ?? created.session?.id
-    assert(id, `missing session ID: ${JSON.stringify(created)}`)
-    await api(`/api/session/${id}/prompt`, { text: "A historical prompt sent using explicit Terra" })
-    await waitForDispatch(1)
+    async function create(model) {
+      const created = await api("/api/session", { title: "fixture", model })
+      const id = created.id ?? created.session?.id
+      assert(id, `missing session ID: ${JSON.stringify(created)}`)
+      return id
+    }
+    // A session already past its first prompt is never classified, even after switching to auto.
+    const explicit = await create({ id: "gpt-6.1-terra", providerID: "openai" })
+    await api(`/api/session/${explicit}/prompt`, { text: "A historical prompt sent using explicit Terra" })
+    await waitForDispatch(explicit, 1)
     assert.equal(classifierRequests.length, 0)
-    await api(`/api/session/${id}/model`, { model: { id: "auto", providerID: "openai" } })
-    await api(`/api/session/${id}/synthetic`, { text: "New automatic event, not a user prompt" })
-    await waitForDispatch(2)
+    await api(`/api/session/${explicit}/model`, { model: { id: "auto", providerID: "openai" } })
+    await api(`/api/session/${explicit}/synthetic`, { text: "New automatic event, not a user prompt" })
+    await waitForDispatch(explicit, 2)
     assert.equal(classifierRequests.length, 0, "synthetic wake must not classify a historical prompt")
     assert.equal(dispatches.at(-1).body.model, "gpt-6.1-terra")
-    const context = await api(`/api/session/${id}/context`)
-    assert.deepEqual(context.map(message => message.type), [
-      "user", "assistant", "idle", "model-switched", "synthetic", "assistant", "idle",
-    ])
-    const prompt = "A new real user prompt"
-    await api(`/api/session/${id}/prompt`, { text: prompt })
-    await waitForDispatch(3)
-    assert(classifierRequests.length > 0)
+    await api(`/api/session/${explicit}/prompt`, { text: "A later real prompt on auto" })
+    await waitForDispatch(explicit, 3)
+    assert.equal(classifierRequests.length, 0, "a later turn must not be classified")
+    assert.equal(dispatches.at(-1).body.model, "gpt-6.1-terra")
+    console.log("PASS synthetic wake and later turns are not classified")
+    // A new auto session is pinned by its first real prompt, which that pinned model answers.
+    const routed = await create({ id: "auto", providerID: "openai" })
+    const prompt = "A first real user prompt"
+    await api(`/api/session/${routed}/prompt`, { text: prompt })
+    await waitForDispatch(routed, 4)
+    assert.equal(classifierRequests.length, 2, "one model and one effort question")
     assert.equal(classifierRequests[0].body.state, prompt)
     assert.equal(dispatches.at(-1).body.model, "gpt-6-luna")
-    const routed = await api(`/api/session/${id}/context`)
-    assert.equal(routed.findLast(message => message.type === "assistant")?.model?.id, "gpt-6-luna")
+    assert(JSON.stringify(dispatches.at(-1).body).includes(prompt))
+    const pinned = await api(`/api/session/${routed}/context`)
+    assert.deepEqual(pinned.map(message => message.type), ["model-switched", "user", "assistant", "idle"])
+    assert.equal(pinned.findLast(message => message.type === "assistant")?.model?.id, "gpt-6-luna")
+    await api(`/api/session/${routed}/prompt`, { text: "Second prompt in the pinned session" })
+    await waitForDispatch(routed, 5)
+    assert.equal(classifierRequests.length, 2, "the pinned session is not reclassified")
+    assert.equal(dispatches.at(-1).body.model, "gpt-6-luna")
+    console.log("PASS first prompt pins the session and later turns reuse it")
     classifierMode = "invalid"
-    await api(`/api/session/${id}/prompt`, { text: "Classifier fallback prompt" })
-    await waitForDispatch(4)
-    const fallback = await api(`/api/session/${id}/context`)
-    assert.equal(fallback.findLast(message => message.type === "assistant")?.model?.id, "gpt-6.1-terra")
-    console.log("PASS API assistant models for routed and fallback turns")
-    console.log("PASS synthetic wake and subsequent real prompt")
+    const fallback = await create({ id: "auto", providerID: "openai" })
+    await api(`/api/session/${fallback}/prompt`, { text: "Classifier fallback prompt" })
+    await waitForDispatch(fallback, 6)
+    const failed = await api(`/api/session/${fallback}/context`)
+    assert.equal(failed.findLast(message => message.type === "assistant")?.model?.id, "gpt-6.1-terra")
+    console.log("PASS classifier failure pins the alias backing model")
   } catch (error) {
     failures++
-    console.error(`FAIL synthetic wake: ${error.message}`)
+    console.error(`FAIL API session routing: ${error.message}`)
   } finally {
     child.stdin.end()
     const timer = setTimeout(() => child.kill("SIGKILL"), 5000)

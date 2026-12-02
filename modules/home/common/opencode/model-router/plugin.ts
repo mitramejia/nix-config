@@ -1,15 +1,24 @@
 import { Plugin } from "@opencode/plugin"
-import { candidates, decision, routerConfig, selectEffort, selectRoute, type Candidate, type Decision } from "./index"
+import { candidates, decision, routerConfig, selectRoute, type Candidate, type CatalogModel } from "./index"
 
-export function createModelRouter(port = routerConfig.port, budget = routerConfig.budgetMs, deps = { now: Date.now, selectRoute, selectEffort }) {
+type Provider = "openai" | "claude-agent"
+type Ref = { providerID: string; id: string; variant?: string }
+const providers: readonly Provider[] = ["openai", "claude-agent"]
+
+export function createModelRouter(port = routerConfig.port, budget = routerConfig.budgetMs, deps = { now: Date.now, selectRoute }) {
 return Plugin.define({
   id: "local.model-router",
   async setup(ctx) {
-    const turns = new Map<string, { id: string; explicit: boolean; deadline: number; route: Promise<{ selected: Decision; snapshot: Candidate[] }>; effort?: Promise<string | undefined> }>()
-    const ownsAuto = new Map<"openai" | "claude-agent", string>()
+    // One routing decision per session; later turns reuse it, never reclassify.
+    const pins = new Map<string, Promise<Ref | undefined>>()
+    const ownsAuto = new Map<Provider, string>()
+    const owned = (ref: Ref | null | undefined): Provider | undefined =>
+      ref?.id === "auto" && providers.includes(ref.providerID as Provider) && ownsAuto.has(ref.providerID as Provider)
+        ? ref.providerID as Provider : undefined
+
     await ctx.model.transform((models) => {
       ownsAuto.clear()
-      for (const provider of ["openai", "claude-agent"] as const) {
+      for (const provider of providers) {
         const available = candidates(models.list(provider), false, provider)
         const base = available[0] && models.get(provider, available[0].id)
         if (!base || models.get(provider, "auto")) continue
@@ -19,75 +28,71 @@ return Plugin.define({
         })
       }
     })
-    await ctx.session.hook("experimental.model.resolve", async (event) => {
-      const provider = event.model.providerID === "openai" ? "openai" : event.model.providerID === "claude-agent" ? "claude-agent" : undefined
-      if (!provider || !ownsAuto.has(provider) || event.kind !== "primary" || event.model.id !== "auto") return
-      const key = `${provider}:${event.sessionID}`
-      let user
+
+    // The selection OpenCode will use for this session: stored model, then agent model, then default.
+    async function effective(sessionID: string) {
+      const session = await ctx.session.get({ sessionID })
+      if (session.model) return session.model as Ref
+      if (session.agent) {
+        const agent = (await ctx.agent.get({ agentID: session.agent })).data
+        if (agent?.model) return agent.model as Ref
+      }
+      const fallback = (await ctx.model.default()).data
+      return fallback && { providerID: fallback.providerID, id: fallback.id }
+    }
+
+    async function route(text: string, alias: Provider, explicit: string | undefined): Promise<Ref | undefined> {
+      const models = (await ctx.model.list()).data as readonly CatalogModel[]
+      // Only providers present in the live inventory contribute candidates.
+      const snapshot: (Candidate & { providerID: Provider })[] = providers.flatMap((provider) =>
+        candidates(models, false, provider).map((candidate) => ({ ...candidate, providerID: provider })))
+      let selected
       try {
-        user = (await ctx.session.context({ sessionID: event.sessionID })).findLast((message) =>
-          message.type === "user" || message.type === "synthetic" || message.type === "idle")
-      } catch {
-        return
+        selected = await deps.selectRoute(text, snapshot, explicit, port, deps.now() + budget)
+      } catch { selected = undefined }
+      // Family ID patterns are disjoint across providers, so an ID names one candidate.
+      const chosen = snapshot.find((candidate) => candidate.id === selected?.model)
+      if (selected && chosen) {
+        const pinned = decision(chosen, selected.effort, explicit)!
+        return { providerID: chosen.providerID, id: pinned.model, ...(pinned.effort ? { variant: pinned.effort } : {}) }
       }
-      if (!ownsAuto.has(provider) || user?.type !== "user" || !user.text.trim()) return
-      let turn = turns.get(key)
-      if (!turn || turn.id !== user.id) {
-        // Reads replay invalidated native registries; they do not fetch upstream.
-        // Capture the whole candidate set once, including effort support.
-        const text = user.text
-        const deadline = deps.now() + budget
-        const route = (async () => {
-          try {
-            const snapshot = candidates((await ctx.model.list()).data, false, provider)
-            const selected = await deps.selectRoute(text, snapshot, event.model.variant === "default" ? undefined : event.model.variant, port, deadline)
-            // An explicit effort belongs to this resolve, not the cached auto choice.
-            if (selected && event.model.variant && event.model.variant !== "default") return { selected: { model: selected.model }, snapshot }
-            return { selected, snapshot }
-          } catch { return { selected: undefined, snapshot: [] } }
-        })()
-        turn = { id: user.id, explicit: !!event.model.variant && event.model.variant !== "default", deadline, route }
-        turns.delete(key)
-        turns.set(key, turn)
-        if (turns.size > routerConfig.maxCachedTurns) turns.delete(turns.keys().next().value!)
-      }
-      const { selected, snapshot } = await turn.route
-      if (!ownsAuto.has(provider) || turns.get(key) !== turn) return
-      const explicit = event.model.variant === "default" ? undefined : event.model.variant
-      const original = snapshot.find((candidate) => candidate.id === selected?.model)
-      if (!explicit && turn.explicit && original && original.efforts.length) {
-        turn.effort ??= deps.selectEffort(user.text, original, port, turn.deadline)
-      }
-      const effort = explicit ?? selected?.effort ?? (turn.effort && await turn.effort)
+      // Classifier failure: the alias's exact backing model, still in its own provider.
+      const backing = ownsAuto.get(alias)
+      const base = candidates(models, true, alias).find((candidate) => candidate.id === backing)
+      if (!base) return undefined
+      const variant = explicit && models.find((model) => model.providerID === alias && model.id === base.id)
+        ?.variants.some((item) => item.id === explicit) ? explicit : undefined
+      return { providerID: alias, id: base.id, ...(variant ? { variant } : {}) }
+    }
+
+    // Runs before the prompt is admitted, so a switch applies to this same message.
+    await ctx.session.hook("prompt", async (event) => {
+      const { sessionID } = event
       try {
-        const latest = (await ctx.session.context({ sessionID: event.sessionID })).findLast((message) =>
-          message.type === "user" || message.type === "synthetic" || message.type === "idle")
-        if (latest?.type !== "user" || latest.id !== turn.id || !ownsAuto.has(provider) || turns.get(key) !== turn) return
-        const models = (await ctx.model.list()).data
-        const backing = ownsAuto.get(provider)
-        // Only substitute the exact model copied into our alias, never another
-        // candidate or a native alias. A missing/disabled backing stays unknown.
-        const alias = models.find((model) => model.providerID === provider && model.id === "auto")
-        const id = selected?.model ?? (alias?.modelID === backing ? backing : undefined)
-        const current = candidates(models, true, provider).find((candidate) => candidate.id === id)
-        if (!ownsAuto.has(provider) || turns.get(key) !== turn || !current) return
-        if (!selected) {
-          const base = models.find((model) => model.providerID === provider && model.id === current.id)
-          event.model = {
-            providerID: event.model.providerID,
-            id: current.id as typeof event.model.id,
-            ...(explicit && base?.variants.some((variant) => variant.id === explicit) ? { variant: event.model.variant } : {}),
-          }
-          return
+        const current = await effective(sessionID)
+        const alias = owned(current)
+        if (!alias || !current) return
+        let pin = pins.get(sessionID)
+        if (!pin) {
+          const text = event.prompt.text
+          if (!text.trim()) return
+          const explicit = current.variant && current.variant !== "default" ? current.variant : undefined
+          // Claimed synchronously so concurrent prompts share one decision.
+          pin = (async () => {
+            // Only a session's first real prompt is classified; restarts never reroute later turns.
+            const history = await ctx.session.context({ sessionID })
+            if (history.some((message) => message.type === "user")) return undefined
+            return route(text, alias, explicit)
+          })().catch(() => undefined)
+          pins.set(sessionID, pin)
+          if (pins.size > routerConfig.maxPinnedSessions) pins.delete(pins.keys().next().value!)
         }
-        if (effort && original?.efforts.includes(effort) && !current.efforts.includes(effort)) return
-        const route = decision(current, effort, explicit)
-        if (!route) return
-        event.model = {
-          providerID: event.model.providerID,
-          id: route.model as typeof event.model.id,
-          ...(route.effort ? { variant: route.effort as NonNullable<typeof event.model.variant> } : {}),
-        }
+        const target = await pin
+        if (!target || !owned(await effective(sessionID))) return
+        await ctx.session.switchModel({
+          sessionID: sessionID as Parameters<typeof ctx.session.switchModel>[0]["sessionID"],
+          model: target as Parameters<typeof ctx.session.switchModel>[0]["model"],
+        })
       } catch { return }
     })
   },

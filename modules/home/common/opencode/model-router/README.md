@@ -19,16 +19,37 @@ the newest `claude-<family>-<major>[-<minor>]` release is used, including
 the `[1m]` suffix. Dated snapshots and specialist suffixes are excluded. It only considers
 Claude Agent models and their actual effort-setting variants; budget or
 toggle variants are not treated as efforts. A native alias wins independently
-for each provider. Routing never changes providers or reads subscription quota.
+for each provider. The router never reads subscription quota.
 
-On each new admitted real user turn the plugin reads `ctx.model.list()` once and
-captures candidates and their supported effort variants per provider for the whole turn.
-Later catalog changes affect the next turn, not an in-flight decision. Explicit
-effort overrides are checked against that snapshot; synthetic wakes, auxiliary
-requests and explicit models bypass routing. Classification uses loopback D3,
-a shared five-second deadline and a 4,000-character state cap. On classifier
-failure, a primary request resolves to the alias's exact backing candidate when
-it is still available; otherwise the alias is left unchanged. Model descriptions include catalog names, IDs,
+Routing is per session, not per message. The `prompt` session hook runs before
+OpenCode admits a prompt and before the runner selects a model, so a
+`ctx.session.switchModel` call there applies to that same message. When a
+session's effective model (stored model, else its agent's model, else the
+configured default) is an alias this plugin owns, and the prompt is that
+session's first real user prompt (non-empty, no earlier `user` message in its
+history), the plugin classifies once across the eligible models of **both**
+families: OpenAI (`openai/auto` candidates) and Claude Agent
+(`claude-agent/auto` candidates). It then pins the session to the chosen real model
+and a supported effort variant. Only providers present in the live
+`ctx.model.list()` inventory contribute candidates. An explicit effort on the
+alias is passed to the classifier and kept only if the chosen model supports it.
+
+After pinning, the session is on a real model and the router does nothing
+further: later turns, synthetic and idle wakes, auxiliary requests and manually
+chosen models are never routed. A session on an alias that already has user
+history (for example after a restart) is not classified either; it runs on the
+alias's backing model. If a client switches the session back to the alias (the
+TUI may re-commit a remembered selection before each prompt), the plugin
+re-applies the session's earlier pin without reclassifying. Child and subagent
+sessions follow the same rule; they inherit the parent's pinned model, so they
+are routed only while their own model is still an alias. Concurrent first
+prompts share one decision, and a manual model change made during
+classification wins.
+
+Classification uses loopback D3, a five-second deadline and a 4,000-character
+state cap. On classifier failure, timeout or an invalid answer, the session is
+pinned to the alias's exact backing model in its own provider when that model is
+still available; otherwise the alias is left unchanged. Model descriptions include catalog names, IDs,
 text/tool support and untiered input/output prices when available; prices are not
 quality claims and do not account for caching or long-context pricing. Effort
 descriptions express approximate complexity and resource tradeoffs.
@@ -46,7 +67,7 @@ configured file, cached catalog or bundled snapshot, and runs a background
 conditional fetch on a bounded schedule when model fetching is enabled. Its
 fetch uses ETags, a 10-second timeout and retries; changed data invalidates the
 native registry. `ctx.model.list()` reads that registry and causes invalidated
-transforms to replay, but does **not** itself fetch upstream. Thus a new turn
+transforms to replay, but does **not** itself fetch upstream. Thus a new session
 sees changes already published to the runtime, not necessarily a release just
 published upstream. Offline operation, disabled fetching, failed fetches, and
 provider/account availability can delay or prevent discovery. The fixture disables

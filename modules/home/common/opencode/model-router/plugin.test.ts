@@ -4,354 +4,241 @@ import net from "node:net"
 
 mock.module("@opencode/plugin", () => ({ Plugin: { define: (definition: unknown) => definition } }))
 const { createModelRouter } = await import("./plugin")
+const { selectRoute } = await import("./routing")
 
-test("Model router owns and caches each provider independently", async () => {
-  const make = (providerID: string, id: string) => ({
+function make(providerID: string, id: string, efforts = ["high"]) {
+  return {
     id, modelID: id, providerID, name: id, enabled: true,
     capabilities: { tools: true, input: ["text"], output: ["text"] },
-    variants: [{ id: "high", settings: providerID === "claude-agent" ? { effort: "high" } : { reasoningEffort: "high" } }],
-  })
-  const inventory: Record<string, Record<string, any>> = {
-    openai: { "gpt-6-terra": make("openai", "gpt-6-terra") },
-    "claude-agent": { opus: make("claude-agent", "opus"), haiku: make("claude-agent", "haiku") },
-    anthropic: { "claude-opus-4-6": make("anthropic", "claude-opus-4-6") },
+    variants: efforts.map((effort) => ({ id: effort, settings: providerID === "claude-agent" ? { effort } : { reasoningEffort: effort } })),
   }
-  let transform: any, hook: any
-  const snapshots: string[][] = []
-  const deps = { now: Date.now, selectRoute: async (_: string, items: any[]) => {
-    snapshots.push(items.map((item) => item.id))
-    return { model: items.at(-1).id, effort: "high" }
-  }, selectEffort: async () => undefined }
-  await createModelRouter(8000, 5000, deps).setup({
-    model: { transform: async (fn: any) => { transform = fn }, list: async () => ({ data: Object.values(inventory).flatMap(Object.values) }) },
-    session: { hook: async (_: string, fn: any) => { hook = fn }, context: async () => [{ type: "user", id: "same", text: "task" }] },
+}
+
+type Ref = { providerID: string; id: string; variant?: string }
+
+// A fake OpenCode host: one session store, the live catalog, and recorded switches.
+async function harness(options: {
+  inventory?: Record<string, Record<string, any>>
+  route?: (text: string, items: any[], explicit: string | undefined, port: number, deadline: number) => Promise<any>
+  port?: number
+  defaultModel?: Ref
+  agents?: Record<string, { model?: Ref }>
+} = {}) {
+  const inventory = options.inventory ?? {
+    openai: { "gpt-6-terra": make("openai", "gpt-6-terra", ["low", "high"]), "gpt-6-luna": make("openai", "gpt-6-luna", ["low", "high"]) },
+    "claude-agent": { opus: make("claude-agent", "opus", ["high", "max"]), haiku: make("claude-agent", "haiku", ["high"]) },
+  }
+  const sessions: Record<string, { model?: Ref; agent?: string; history: any[] }> = {}
+  const switches: { sessionID: string; model: Ref }[] = []
+  const classified: { text: string; items: string[]; explicit?: string }[] = []
+  const hooks: Record<string, any> = {}
+  let transform: any
+  const deps = {
+    now: Date.now,
+    selectRoute: async (text: string, items: any[], explicit: string | undefined, port: number, deadline: number) => {
+      classified.push({ text, items: items.map((item) => item.id), explicit })
+      return options.route ? options.route(text, items, explicit, port, deadline) : undefined
+    },
+  }
+  await createModelRouter(options.port ?? 8000, 5000, deps).setup({
+    model: {
+      transform: async (fn: any) => { transform = fn },
+      list: async () => ({ data: Object.values(inventory).flatMap((models) => Object.values(models)) }),
+      default: async () => ({ data: options.defaultModel && inventory[options.defaultModel.providerID]?.[options.defaultModel.id] }),
+    },
+    agent: { get: async ({ agentID }: { agentID: string }) => ({ data: options.agents?.[agentID] }) },
+    session: {
+      hook: async (name: string, fn: any) => { hooks[name] = fn },
+      get: async ({ sessionID }: { sessionID: string }) => ({ id: sessionID, model: sessions[sessionID].model, agent: sessions[sessionID].agent }),
+      context: async ({ sessionID }: { sessionID: string }) => sessions[sessionID].history,
+      switchModel: async ({ sessionID, model }: { sessionID: string; model: Ref }) => {
+        // Like OpenCode, an identical selection records nothing.
+        const current = sessions[sessionID].model
+        if (current?.providerID === model.providerID && current.id === model.id &&
+          (current.variant ?? "default") === (model.variant ?? "default")) return
+        switches.push({ sessionID, model })
+        sessions[sessionID].model = model
+      },
+    },
   } as any)
   const editor = {
-    list: (provider: string) => Object.values(inventory[provider]),
-    get: (provider: string, id: string) => inventory[provider][id],
+    list: (provider: string) => Object.values(inventory[provider] ?? {}),
+    get: (provider: string, id: string) => inventory[provider]?.[id],
     update: (provider: string, id: string, fn: any) => { const item = {}; fn(item); inventory[provider][id] = { ...item, id } },
   }
   transform(editor)
-  expect(inventory.openai.auto.name).toBe("Codex Auto")
-  expect(inventory["claude-agent"].auto.name).toBe("Claude Auto")
-  expect(inventory.openai.auto.id).toBe("auto")
-  expect(inventory["claude-agent"].auto.id).toBe("auto")
-  expect(inventory["claude-agent"].auto.modelID).toBe("opus")
-  expect(inventory.anthropic.auto).toBeUndefined()
-  const event = (providerID: string, id = "auto", variant = "default") => ({ sessionID: "s", kind: "primary", model: { providerID, id, variant } })
-  const a = event("claude-agent"), o = event("openai")
-  await hook(a); await hook(o); await hook(event("claude-agent"))
-  expect(a.model).toEqual({ providerID: "claude-agent", id: "haiku", variant: "high" })
-  expect(o.model).toEqual({ providerID: "openai", id: "gpt-6-terra", variant: "high" })
-  expect(snapshots).toEqual([["opus", "haiku"], ["gpt-6-terra"]])
-  const unrelated = event("anthropic")
-  await hook(unrelated)
-  expect(unrelated).toEqual(event("anthropic"))
-  const explicit = event("claude-agent", "opus")
-  await hook(explicit)
-  expect(explicit).toEqual(event("claude-agent", "opus"))
-  delete inventory["claude-agent"].haiku
-  const removed = event("claude-agent")
-  await hook(removed)
-  expect(removed).toEqual(event("claude-agent"))
-  delete inventory.openai.auto
-  inventory["claude-agent"].auto = { id: "auto", name: "native" }
-  transform(editor)
-  expect(inventory["claude-agent"].auto.name).toBe("native")
-  const native = event("claude-agent")
-  await hook(native)
-  expect(native).toEqual(event("claude-agent"))
-  const stillOpenAI = event("openai")
-  await hook(stillOpenAI)
-  expect(stillOpenAI.model.id).toBe("gpt-6-terra")
-})
-
-test("Claude Agent classifier failure resolves its own backing model", async () => {
-  const base = {
-    id: "haiku", modelID: "haiku", providerID: "claude-agent", name: "Haiku", enabled: true,
-    capabilities: { tools: true, input: ["text"], output: ["text"] }, variants: [{ id: "special", settings: {} }],
+  // Mirrors OpenCode: the hook runs before admission, then the prompt joins the history.
+  const prompt = async (sessionID: string, text: string) => {
+    await hooks.prompt({ sessionID, messageID: `m${sessions[sessionID].history.length}`, prompt: { text }, delivery: "steer" })
+    sessions[sessionID].history.push({ type: "user", id: `m${sessions[sessionID].history.length}`, text })
   }
-  const inventory: Record<string, any> = { haiku: base }
-  let transform: any, hook: any
-  await createModelRouter(8000, 5000, {
-    now: Date.now, selectRoute: async () => undefined, selectEffort: async () => undefined,
-  }).setup({
-    model: { transform: async (fn: any) => { transform = fn }, list: async () => ({ data: Object.values(inventory) }) },
-    session: { hook: async (_: string, fn: any) => { hook = fn }, context: async () => [{ type: "user", id: "1", text: "task" }] },
-  } as any)
-  transform({
-    list: (provider: string) => provider === "claude-agent" ? Object.values(inventory) : [],
-    get: (provider: string, id: string) => provider === "claude-agent" ? inventory[id] : undefined,
-    update: (_: string, id: string, fn: any) => { const item = {}; fn(item); inventory[id] = { ...item, id } },
-  })
-  expect(inventory.auto.modelID).toBe("haiku")
-  const event = { sessionID: "s", kind: "primary", model: { providerID: "claude-agent", id: "auto", variant: "default" } }
-  await hook(event)
-  expect(event.model).toEqual({ providerID: "claude-agent", id: "haiku" })
-  const variant = { sessionID: "s", kind: "primary", model: { providerID: "claude-agent", id: "auto", variant: "special" } }
-  await hook(variant)
-  expect(variant.model).toEqual({ providerID: "claude-agent", id: "haiku", variant: "special" })
-  inventory.haiku.enabled = false
-  const missing = { sessionID: "s", kind: "primary", model: { providerID: "claude-agent", id: "auto", variant: "default" } }
-  await hook(missing)
-  expect(missing.model.id).toBe("auto")
+  const session = (id: string, model?: Ref, agent?: string) => { sessions[id] = { model, agent, history: [] }; return sessions[id] }
+  return { inventory, sessions, switches, classified, hooks, prompt, session, transform: () => transform(editor) }
+}
+
+test("alias injection owns each provider independently and only registers the prompt hook", async () => {
+  const h = await harness({ inventory: {
+    openai: { "gpt-6-terra": make("openai", "gpt-6-terra") },
+    "claude-agent": { opus: make("claude-agent", "opus"), haiku: make("claude-agent", "haiku") },
+    anthropic: { "claude-opus-4-6": make("anthropic", "claude-opus-4-6") },
+  } })
+  expect(h.inventory.openai.auto.name).toBe("Codex Auto")
+  expect(h.inventory["claude-agent"].auto.name).toBe("Claude Auto")
+  expect(h.inventory["claude-agent"].auto.modelID).toBe("opus")
+  expect(h.inventory.anthropic.auto).toBeUndefined()
+  // No per-turn resolve hook: synthetic and idle wakes are never touched by the router.
+  expect(Object.keys(h.hooks)).toEqual(["prompt"])
 })
 
-test("Model router caches model and effort per admitted turn, validates current inventory and bypasses wakes", async () => {
-  const received: string[] = []
+test("first real prompt classifies across both providers and pins the same session", async () => {
+  const h = await harness({ route: async (_text, items) => ({ model: items.find((item) => item.id === "haiku").id, effort: "high" }) })
+  h.session("s", { providerID: "openai", id: "auto", variant: "default" })
+  await h.prompt("s", "first task")
+  expect(h.classified).toEqual([{ text: "first task", items: ["gpt-6-terra", "gpt-6-luna", "opus", "haiku"], explicit: undefined }])
+  expect(h.switches).toEqual([{ sessionID: "s", model: { providerID: "claude-agent", id: "haiku", variant: "high" } }])
+})
+
+test("later turns never reclassify; a client re-committing auto gets the same pin back", async () => {
+  const h = await harness({ route: async () => ({ model: "gpt-6-luna", effort: "low" }) })
+  const s = h.session("s", { providerID: "claude-agent", id: "auto" })
+  await h.prompt("s", "first")
+  await h.prompt("s", "second")
+  expect(h.classified.length).toBe(1)
+  expect(h.switches.length).toBe(1)
+  s.model = { providerID: "claude-agent", id: "auto", variant: "default" }
+  await h.prompt("s", "third")
+  expect(h.classified.length).toBe(1)
+  expect(h.switches.at(-1)).toEqual({ sessionID: "s", model: { providerID: "openai", id: "gpt-6-luna", variant: "low" } })
+})
+
+test("an alias session with prior user history (e.g. after restart) is not classified", async () => {
+  const h = await harness({ route: async () => ({ model: "opus" }) })
+  const s = h.session("s", { providerID: "openai", id: "auto" })
+  s.history.push({ type: "user", id: "old", text: "historical" }, { type: "assistant" }, { type: "idle" })
+  await h.prompt("s", "later turn")
+  expect(h.classified).toEqual([])
+  expect(h.switches).toEqual([])
+})
+
+test("explicit models, native aliases, empty prompts and agent models bypass routing", async () => {
+  const h = await harness({ route: async () => ({ model: "opus" }), agents: { pinned: { model: { providerID: "openai", id: "gpt-6-terra" } } } })
+  h.session("explicit", { providerID: "openai", id: "gpt-6-luna", variant: "high" })
+  h.session("other", { providerID: "anthropic", id: "auto" })
+  h.session("empty", { providerID: "openai", id: "auto" })
+  h.session("agent", undefined, "pinned")
+  await h.prompt("explicit", "task")
+  await h.prompt("other", "task")
+  await h.prompt("empty", "   ")
+  await h.prompt("agent", "task")
+  expect(h.classified).toEqual([])
+  expect(h.switches).toEqual([])
+  h.inventory.openai.auto = { id: "auto", modelID: "auto", providerID: "openai", name: "native" }
+  delete h.inventory["claude-agent"].auto
+  h.transform()
+  h.session("native", { providerID: "openai", id: "auto" })
+  await h.prompt("native", "task")
+  expect(h.classified).toEqual([])
+})
+
+test("a session without a stored model routes when the configured default is an owned alias", async () => {
+  const h = await harness({ route: async () => ({ model: "opus", effort: "max" }), defaultModel: { providerID: "openai", id: "auto" } })
+  h.session("child", undefined, "worker")
+  await h.prompt("child", "subagent task")
+  expect(h.switches).toEqual([{ sessionID: "child", model: { providerID: "claude-agent", id: "opus", variant: "max" } }])
+})
+
+test("explicit alias effort is passed to the classifier and kept only where supported", async () => {
+  const h = await harness({ route: async (_t, _i, explicit) => ({ model: "opus", effort: explicit }) })
+  h.session("s", { providerID: "openai", id: "auto", variant: "low" })
+  await h.prompt("s", "task")
+  expect(h.classified[0].explicit).toBe("low")
+  expect(h.switches[0].model).toEqual({ providerID: "claude-agent", id: "opus" })
+})
+
+test("classifier failure pins the alias's own backing model and keeps a supported explicit effort", async () => {
+  let fail: "undefined" | "throw" | "unknown" = "undefined"
+  const h = await harness({ route: async () => {
+    if (fail === "throw") throw new Error("down")
+    return fail === "unknown" ? { model: "not-in-inventory" } : undefined
+  } })
+  h.session("a", { providerID: "claude-agent", id: "auto", variant: "default" })
+  await h.prompt("a", "task")
+  expect(h.switches.at(-1)).toEqual({ sessionID: "a", model: { providerID: "claude-agent", id: "opus" } })
+  fail = "throw"
+  h.session("b", { providerID: "openai", id: "auto", variant: "high" })
+  await h.prompt("b", "task")
+  expect(h.switches.at(-1)).toEqual({ sessionID: "b", model: { providerID: "openai", id: "gpt-6-terra", variant: "high" } })
+  fail = "unknown"
+  h.session("c", { providerID: "openai", id: "auto" })
+  await h.prompt("c", "task")
+  expect(h.switches.at(-1)).toEqual({ sessionID: "c", model: { providerID: "openai", id: "gpt-6-terra" } })
+  // A missing backing model leaves the alias unchanged rather than guessing.
+  h.inventory.openai["gpt-6-terra"].enabled = false
+  h.session("d", { providerID: "openai", id: "auto" })
+  await h.prompt("d", "task")
+  expect(h.switches.length).toBe(3)
+})
+
+test("inactive providers contribute no candidates", async () => {
+  const h = await harness({
+    inventory: { openai: { "gpt-6-terra": make("openai", "gpt-6-terra"), "gpt-6-luna": make("openai", "gpt-6-luna") } },
+    route: async (_t, items) => ({ model: items.at(-1).id }),
+  })
+  h.session("s", { providerID: "openai", id: "auto" })
+  await h.prompt("s", "task")
+  expect(h.classified[0].items).toEqual(["gpt-6-terra", "gpt-6-luna"])
+  expect(h.switches[0].model).toEqual({ providerID: "openai", id: "gpt-6-luna" })
+})
+
+test("concurrent first prompts share one classification, and a manual switch during it wins", async () => {
+  let release!: () => void
+  const h = await harness({ route: async () => { await new Promise<void>((resolve) => { release = resolve }); return { model: "haiku" } } })
+  const s = h.session("s", { providerID: "openai", id: "auto" })
+  const first = h.hooks.prompt({ sessionID: "s", messageID: "1", prompt: { text: "one" }, delivery: "steer" })
+  const second = h.hooks.prompt({ sessionID: "s", messageID: "2", prompt: { text: "two" }, delivery: "steer" })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  release()
+  await Promise.all([first, second])
+  expect(h.classified.length).toBe(1)
+  expect(h.switches.map((item) => item.model.id)).toEqual(["haiku"])
+  const t = h.session("t", { providerID: "openai", id: "auto" })
+  const pending = h.prompt("t", "task")
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  t.model = { providerID: "openai", id: "gpt-6-terra" }
+  release()
+  await pending
+  expect(h.switches.length).toBe(1)
+  expect(s.model?.id).toBe("haiku")
+})
+
+test("loopback classifier routes across providers with effort through the real transport", async () => {
   let invalid = false
+  const received: any[] = []
   const server = http.createServer((req, res) => {
     let body = ""
     req.on("data", (chunk) => { body += chunk })
     req.on("end", () => {
       const request = JSON.parse(body)
-      received.push(request.state)
+      received.push(request)
       const criteria = Object.entries(request.questions.route.criteria) as [string, string][]
-      const choice = criteria.find(([, text]) => /gpt-.*-luna/.test(text))?.[0] ?? criteria.find(([, text]) => text.startsWith("high reasoning effort:"))?.[0] ?? "o1"
+      const choice = criteria.find(([, text]) => text.includes("(haiku)"))?.[0]
+        ?? criteria.find(([, text]) => text.startsWith("high reasoning effort:"))?.[0] ?? "o1"
       res.end(JSON.stringify({ model: invalid ? "wrong" : "vllm-sr/d3-lite", answers: { route: { type: "choice", choice } } }))
     })
   })
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
-  const hooks: Record<string, any> = {}
-  let transform: any
-  let messages: any[] = []
-  await createModelRouter((server.address() as net.AddressInfo).port).setup({
-    model: { transform: async (fn: any) => { transform = fn }, list: async () => ({ data: Object.values(inventory) }) },
-    session: { hook: async (name: string, fn: any) => { hooks[name] = fn }, context: async () => messages },
-  } as any)
-  const makeModel = (id: string, efforts: string[]) => ({
-    id, modelID: id, providerID: "openai", name: id, enabled: true,
-    capabilities: { tools: true, input: ["text"], output: ["text"] },
-    variants: efforts.map((effort) => ({ id: effort, settings: { reasoningEffort: effort } })),
-  })
-  const inventory: Record<string, any> = {
-    "gpt-6.1-terra": makeModel("gpt-6.1-terra", ["high"]),
-    "gpt-6-luna": makeModel("gpt-6-luna", ["low", "high"]),
-  }
-  const editor = {
-    get: (_: string, id: string) => inventory[id],
-    list: () => Object.values(inventory),
-    update: (_: string, id: string, fn: any) => { const model = {}; fn(model); inventory[id] = { ...model, id } },
-  }
-  const event = (variant = "default", id = "auto", kind = "primary") => ({ sessionID: "s", kind, model: { id, providerID: "openai", variant } })
   try {
-    transform(editor)
-    expect(inventory.auto.modelID).toBe("gpt-6.1-terra")
-    messages = [{ type: "user", id: "A", text: "task" }]
-    const first = event()
-    await hooks["experimental.model.resolve"](first)
-    expect(first.model).toEqual({ providerID: "openai", id: "gpt-6-luna", variant: "high" })
-    const explicit = event("low")
-    await hooks["experimental.model.resolve"](explicit)
-    expect(explicit.model.variant).toBe("low")
-    const unsupported = event("missing")
-    await hooks["experimental.model.resolve"](unsupported)
-    expect(unsupported.model.variant).toBeUndefined()
-    expect(received).toEqual(["task", "task"])
-    inventory["gpt-7-luna"] = makeModel("gpt-7-luna", ["high"])
-    const sameTurn = event()
-    await hooks["experimental.model.resolve"](sameTurn)
-    expect(sameTurn.model).toEqual({ providerID: "openai", id: "gpt-6-luna", variant: "high" })
-    delete inventory["gpt-6-luna"]
-    const removed = event()
-    await hooks["experimental.model.resolve"](removed)
-    expect(removed).toEqual(event())
-    messages = [{ type: "user", id: "new", text: "next turn" }]
-    const nextTurn = event()
-    await hooks["experimental.model.resolve"](nextTurn)
-    expect(nextTurn.model.id).toBe("gpt-7-luna")
-    delete inventory["gpt-7-luna"]
-    inventory["gpt-6-luna"] = makeModel("gpt-6-luna", ["low", "high"])
-    for (const boundary of [{ type: "synthetic" }, { type: "idle" }]) {
-      messages = [{ type: "user", id: "A", text: "task" }, boundary]
-      const wake = event()
-      await hooks["experimental.model.resolve"](wake)
-      expect(wake).toEqual(event())
-    }
-    for (const bypass of [event("high", "novel"), event("high", "auto", "title")]) {
-      const before = structuredClone(bypass)
-      await hooks["experimental.model.resolve"](bypass)
-      expect(bypass).toEqual(before)
-    }
-    delete inventory.auto
-    inventory["gpt-6-luna"].variants = []
-    transform(editor)
-    messages = [{ type: "user", id: "B", text: "no effort" }]
-    const noEffort = event()
-    await hooks["experimental.model.resolve"](noEffort)
-    expect(noEffort.model).toEqual({ providerID: "openai", id: "gpt-6-luna" })
+    const port = (server.address() as net.AddressInfo).port
+    const h = await harness({ port, route: (text, items, explicit, p, deadline) => selectRoute(text, items, explicit, p, deadline) })
+    h.session("s", { providerID: "openai", id: "auto" })
+    await h.prompt("s", "small task")
+    expect(Object.keys(received[0].questions.route.criteria).length).toBe(4)
+    expect(h.switches[0].model).toEqual({ providerID: "claude-agent", id: "haiku", variant: "high" })
     invalid = true
-    messages = [{ type: "user", id: "C", text: "invalid" }]
-    const fallback = event()
-    await hooks["experimental.model.resolve"](fallback)
-    expect(fallback.model.id).toBe("gpt-6.1-terra")
-    inventory.auto = { id: "auto", name: "native" }
-    transform(editor)
-    const native = event()
-    await hooks["experimental.model.resolve"](native)
-    expect(native).toEqual(event())
-    delete inventory.auto
-    delete inventory["gpt-6.1-terra"]
-    transform(editor)
-    expect(inventory.auto.modelID).toBe("gpt-6-luna")
-    delete inventory.auto
-    delete inventory["gpt-6-luna"]
-    transform(editor)
-    expect(inventory.auto).toBeUndefined()
+    h.session("t", { providerID: "openai", id: "auto" })
+    await h.prompt("t", "task")
+    expect(h.switches[1].model).toEqual({ providerID: "openai", id: "gpt-6-terra" })
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
-})
-
-test("Model router revalidates delayed and cached decisions and never caches explicit effort", async () => {
-  let release: (() => void) | undefined
-  let arrived: (() => void) | undefined
-  let waitForRequest = new Promise<void>((resolve) => { arrived = resolve })
-  let delay = false
-  let requests = 0
-  const server = http.createServer((req, res) => {
-    req.resume()
-    req.on("end", () => {
-      requests++
-      const reply = () => res.end(JSON.stringify({ model: "vllm-sr/d3-lite", answers: { route: { type: "choice", choice: "o1" } } }))
-      if (delay) { release = reply; arrived?.() } else reply()
-    })
-  })
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
-  const makeModel = (id: string) => ({
-    id, modelID: id, providerID: "openai", name: id, enabled: true,
-    capabilities: { tools: true, input: ["text"], output: ["text"] },
-    variants: ["low", "high"].map((id) => ({ id, settings: { reasoningEffort: id } })),
-  })
-  const inventory: Record<string, any> = { "gpt-6-terra": makeModel("gpt-6-terra"), "gpt-6-luna": makeModel("gpt-6-luna") }
-  let messages = [{ type: "user", id: "a", text: "task" }]
-  let transform: any, hook: any
-  await createModelRouter((server.address() as net.AddressInfo).port).setup({
-    model: { transform: async (fn: any) => { transform = fn }, list: async () => ({ data: Object.values(inventory) }) },
-    session: { hook: async (_: string, fn: any) => { hook = fn }, context: async () => messages },
-  } as any)
-  transform({ list: () => Object.values(inventory), get: (_: string, id: string) => inventory[id], update: (_: string, id: string, fn: any) => { const item = {}; fn(item); inventory[id] = { ...item, id } } })
-  const event = (variant = "default") => ({ sessionID: "s", kind: "primary", model: { providerID: "openai", id: "auto", variant } })
-  try {
-    delay = true
-    const disabled = event("low")
-    const pending = hook(disabled)
-    await waitForRequest
-    inventory["gpt-6-terra"].enabled = false
-    delay = false
-    release!()
-    await pending
-    expect(disabled).toEqual(event("low"))
-    expect(requests).toBe(1) // explicit #low did not classify effort
-    inventory["gpt-6-terra"].enabled = true
-    const explicit = event("low")
-    await hook(explicit)
-    expect(explicit.model.variant).toBe("low")
-    expect(requests).toBe(1)
-    const automatic = event()
-    await hook(automatic)
-    expect(automatic.model.variant).toBe("low")
-    expect(requests).toBe(2) // auto effort is classified, not copied from #low
-    inventory["gpt-6-terra"].variants = [{ id: "high", settings: { reasoningEffort: "high" } }]
-    const removedEffort = event()
-    await hook(removedEffort)
-    expect(removedEffort).toEqual(event())
-    messages = [{ type: "user", id: "b", text: "next" }]
-    inventory["gpt-6-terra"].variants = makeModel("gpt-6-terra").variants
-    const seed = event("high")
-    await hook(seed)
-    delay = true
-    waitForRequest = new Promise<void>((resolve) => { arrived = resolve })
-    const delayedEffort = event()
-    const pendingEffort = hook(delayedEffort)
-    await waitForRequest
-    inventory["gpt-6-terra"].variants = [{ id: "high", settings: { reasoningEffort: "high" } }]
-    delay = false
-    release!()
-    await pendingEffort
-    expect(delayedEffort).toEqual(event())
-    messages = [{ type: "user", id: "c", text: "next again" }]
-    delay = true
-    waitForRequest = new Promise<void>((resolve) => { arrived = resolve })
-    const removedModel = event("high")
-    const pendingRemoval = hook(removedModel)
-    await waitForRequest
-    delete inventory["gpt-6-terra"]
-    delay = false
-    release!()
-    await pendingRemoval
-    expect(removedModel).toEqual(event("high"))
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
-})
-
-test("Model router shares the turn deadline with deferred effort", async () => {
-  let now = 0, requests = 0, contexts = 0
-  let releaseRoute!: () => void, releaseEffort!: () => void
-  let routeArrived!: () => void, effortArrived!: () => void, overlapArrived!: () => void
-  const routeStarted = new Promise<void>((resolve) => { routeArrived = resolve })
-  const effortStarted = new Promise<void>((resolve) => { effortArrived = resolve })
-  const overlapStarted = new Promise<void>((resolve) => { overlapArrived = resolve })
-  const deadlines: number[] = []
-  const deps = {
-    now: () => now,
-    selectRoute: async (_text: string, _snapshot: any, _explicit: string | undefined, _port: number, deadline: number) => {
-      requests++
-      deadlines.push(deadline)
-      if (requests === 1) {
-        routeArrived()
-        await new Promise<void>((resolve) => { releaseRoute = resolve })
-      }
-      return { model: "gpt-6-terra" }
-    },
-    selectEffort: async (_text: string, _model: any, _port: number, deadline: number) => {
-      deadlines.push(deadline)
-      if (now >= deadline) return undefined
-      requests++
-      effortArrived()
-      await new Promise<void>((resolve) => { releaseEffort = resolve })
-      return now >= deadline ? undefined : "low"
-    },
-  }
-  const makeModel = (id: string) => ({
-    id, modelID: id, providerID: "openai", name: id, enabled: true,
-    capabilities: { tools: true, input: ["text"], output: ["text"] },
-    variants: ["low", "high"].map((id) => ({ id, settings: { reasoningEffort: id } })),
-  })
-  const inventory: Record<string, any> = { "gpt-6-terra": makeModel("gpt-6-terra"), "gpt-6-luna": makeModel("gpt-6-luna") }
-  let transform: any, hook: any
-  let messages = [{ type: "user", id: "a", text: "task" }]
-  await createModelRouter(8000, 160, deps).setup({
-    model: { transform: async (fn: any) => { transform = fn }, list: async () => ({ data: Object.values(inventory) }) },
-    session: { hook: async (_: string, fn: any) => { hook = fn }, context: async () => { if (++contexts === 2) overlapArrived(); return messages } },
-  } as any)
-  transform({ list: () => Object.values(inventory), get: (_: string, id: string) => inventory[id], update: (_: string, id: string, fn: any) => { const item = {}; fn(item); inventory[id] = { ...item, id } } })
-  const event = (variant = "default") => ({ sessionID: "s", kind: "primary", model: { providerID: "openai", id: "auto", variant } })
-  const explicit = event("low"), automatic = event()
-  const explicitPending = hook(explicit)
-  await routeStarted
-  const automaticPending = hook(automatic)
-  await overlapStarted
-  now = 100
-  releaseRoute()
-  await effortStarted
-  expect(deadlines).toEqual([160, 160])
-  now = 160
-  releaseEffort()
-  await Promise.all([explicitPending, automaticPending])
-  expect(explicit.model).toEqual({ providerID: "openai", id: "gpt-6-terra", variant: "low" })
-  expect(automatic.model).toEqual({ providerID: "openai", id: "gpt-6-terra" })
-  expect(requests).toBe(2)
-  const cached = event()
-  await hook(cached)
-  expect(cached.model).toEqual({ providerID: "openai", id: "gpt-6-terra" })
-  expect(requests).toBe(2)
-  messages = [{ type: "user", id: "b", text: "another task" }]
-  await hook(event("low"))
-  now = 320
-  const expired = event()
-  await hook(expired)
-  expect(expired.model).toEqual({ providerID: "openai", id: "gpt-6-terra" })
-  expect(requests).toBe(3)
 })

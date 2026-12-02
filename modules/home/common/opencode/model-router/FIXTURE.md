@@ -33,7 +33,11 @@ The production plugin still uses `127.0.0.1:8000`; the fixture neither contacts
 nor stops an existing service there.
 A synthetic OpenAI endpoint records the actual outbound model and prompt, then
 intentionally rejects inference. The fixture checks catalog selection of Luna with high reasoning effort, malformed
-classifier identity → Terra, direct Terra → classifier bypass, and synthetic wakes. It uses no
+classifier identity → Terra, direct Terra → classifier bypass, synthetic wakes and later turns staying
+unclassified, and a new `openai/auto` session pinned by its first prompt (the
+`model-switched` entry precedes that prompt, which the pinned model answers). Only
+OpenAI is configured, so cross-provider pins are covered by unit tests, not this
+fixture. It uses no
 real credentials or model inference and does not validate real D3 weights or
 provider responses. The synthetic classifier exercises the router's decision
 server HTTP contract, not the local D3 adapter or its launcher. Temporary files
