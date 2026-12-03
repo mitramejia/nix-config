@@ -1,6 +1,7 @@
 {
   stylix.targets = {
     kitty.enable = false;
+    ghostty.enable = false;
     waybar.enable = false;
     hyprland.enable = false;
     noctalia-shell.enable = false;

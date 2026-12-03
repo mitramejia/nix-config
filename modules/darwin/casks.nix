@@ -1,4 +1,5 @@
 [
+  "ghostty"
   "visual-studio-code"
   "jetbrains-toolbox"
   "figma"

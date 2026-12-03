@@ -8,6 +8,7 @@
     ./direnv.nix
     ./eza.nix
     ./gh.nix
+    ./ghostty.nix
     ./git.nix
     ./herdr.nix
     ./ideavim
