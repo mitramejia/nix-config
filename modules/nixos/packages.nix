@@ -81,6 +81,7 @@
       swappy # Screenshot editor
       appimage-run # AppImage runner
       networkmanagerapplet # Network manager GUI
+      proton-vpn # Proton VPN GUI
       yad # Dialog display utility
       inxi # System information tool
       playerctl # Media player controller

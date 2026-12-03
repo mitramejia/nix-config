@@ -25,6 +25,7 @@ in {
 
   networking = {
     networkmanager.enable = true;
+    networkmanager.plugins = [pkgs.networkmanager-openvpn];
     timeServers = options.networking.timeServers.default ++ ["pool.ntp.org"];
     firewall = {
       enable = false;
