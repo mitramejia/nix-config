@@ -167,12 +167,12 @@
     "type": "github",
     "owner": "homebrew",
     "repo": "homebrew-core",
-    "rev": "6585d0d73a1180ce5890afff4dda2cbefd78c5e3",
-    "narHash": "sha256-lu6/d9KhdAsuuGMa33bMWcmM6gGflG9DWZyhjDcrFpE=",
-    "lastModified": 1796323545,
+    "rev": "812770632fb5c5f1cacabb05335367f0d66363ec",
+    "narHash": "sha256-7nNyUbSdd4i9gZkCruNAiKfz9M/WmD8eqkOTug+7OjY=",
+    "lastModified": 1796339115,
     "archive": {
-      "hash": "sha256-QOdhTpN02/4IDpHx8sBu7z9AI5lXvfYEgO07utqfPM8=",
-      "outHash": "sha256-ylZxgsWRxIeSU/FoM2BgBz6dBSFWwef88Tr6kKe/1eQ="
+      "hash": "sha256-oDA1191uijwVkCtgXnWDwpJzJwAvM3UXGWpHtoiHDUI=",
+      "outHash": "sha256-fW2VvgAtSYmaO7u7gK5/fZ0SimvQ0njwrXivVVAxMaY="
     },
     "public": true
   },
