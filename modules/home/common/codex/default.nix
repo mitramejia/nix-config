@@ -21,6 +21,14 @@
   assert lib.assertMsg (!(openCodeMcp ? statsig) && codexMcp.statsig.url == mcp.catalog.statsig.url) "Statsig removal must be scoped to OpenCode.";
   assert lib.assertMsg (mcp.catalog.appium-mcp.package == "appium-mcp@1.92.2" && mcp.catalog.browserstack.package == "@browserstack/mcp-server@1.2.34") "Local MCP package identities belong in the catalog.";
   assert lib.assertMsg (codexMcp.figma.url == mcp.catalog.figma.url && openCodeMcp.figma.type == "remote" && openCodeMcp.figma.url == mcp.catalog.figma.url) "MCP adapters must render representative remote servers.";
+  assert lib.assertMsg (codexMcp.aws
+    == {url = "https://aws-mcp.us-east-2.api.aws/mcp?oauth=initialize";}
+    && openCodeMcp.aws
+    == {
+      type = "remote";
+      url = codexMcp.aws.url;
+      enabled = true;
+    }) "AWS MCP must use the OAuth endpoint without configured credentials in both adapters.";
   assert lib.assertMsg (codexMcp.linear.tools.save_comment.approval_mode == "approve" && codexMcp.linear.tools.save_document.approval_mode == "approve" && codexMcp.linear.tools.save_issue.approval_mode == "approve") "Codex must retain Linear approval behavior.";
   assert lib.assertMsg (codexMcp.github.bearer_token_env_var == "GITHUB_PAT_TOKEN" && codexMcp.context7.env_http_headers.CONTEXT7_API_KEY == "CONTEXT7_API_KEY" && openCodeMcp.github.oauth == false && openCodeMcp.github.headers.Authorization == "Bearer {env:GITHUB_PAT_TOKEN}" && openCodeMcp.context7.headers.CONTEXT7_API_KEY == "{env:CONTEXT7_API_KEY}") "MCP adapters must retain GitHub and Context7 authentication.";
   assert lib.assertMsg (builtins.all (servers: !(servers ? sequential-thinking) && !(servers ? openaiDeveloperDocs)) [mcp.catalog codexMcp openCodeMcp]) "Removed MCP servers must remain absent from the catalog and adapters.";
