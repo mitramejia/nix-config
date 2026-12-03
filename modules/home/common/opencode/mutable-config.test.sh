@@ -8,9 +8,9 @@
         const opencode = JSON.parse(fs.readFileSync("fixture/opencode.json"));
         const tui = JSON.parse(fs.readFileSync("fixture/cli.json"));
         assert.deepEqual(opencode, intent[0].seed);
-        assert.equal(opencode.providers, undefined);
+        assert.deepEqual(opencode.providers, intent[0].seed.providers);
         assert.equal(opencode.default_agent, "planner");
-        assert.equal(opencode.model, "openai/auto");
+        assert.equal(opencode.model, "claude-agent/auto");
          assert.deepEqual(tui, intent[1].seed);
          assert.deepEqual(tui.theme, intent[1].forceKeys.theme);
       '
@@ -69,11 +69,13 @@
         const intent = JSON.parse(fs.readFileSync("@INTENT_FILE@"));
         const opencode = JSON.parse(fs.readFileSync("fixture/opencode.json"));
          const tui = JSON.parse(fs.readFileSync("fixture/cli.json"));
-        assert.equal(opencode.model, "openai/auto");
+        assert.equal(opencode.model, "claude-agent/auto");
         assert.equal(opencode.default_agent, "planner");
         assert.deepEqual(opencode.providers.openai.models["d3-auto"], {name: "old"});
         assert.deepEqual(opencode.providers.openai.models.custom, {name: "keep"});
         assert.deepEqual(opencode.providers.other, {keep: true});
+        for (const [id, provider] of Object.entries(require("@INTENT_FILE@")[0].seed.providers ?? {}))
+          assert.deepEqual(opencode.providers[id], provider);
         assert.deepEqual(opencode.permission, {"*": "ask"});
          assert.deepEqual(opencode.plugins.find((p) => p.package === "user-plugin@1"), {package: "user-plugin@1", options: {keep: "tuple"}});
          assert.deepEqual(opencode.plugins.find((p) => p.package === "object-plugin@1"), {package: "object-plugin@1", options: {keep: true}});
@@ -115,7 +117,7 @@
       node -e '
         const assert = require("assert");
         const c = require("./fixture/existing-no-model/opencode.json");
-        assert.equal(c.model, "openai/auto");
+        assert.equal(c.model, "claude-agent/auto");
         assert.equal(c.agent.planner.model, "openai/custom");
         assert.deepEqual(c.instructions, ["keep.md"]);
       '
@@ -125,7 +127,7 @@
        node -e '
          const assert = require("assert");
          const opencode = require("./fixture/legacy-model/opencode.json");
-         assert.equal(opencode.model, "openai/auto");
+         assert.equal(opencode.model, "claude-agent/auto");
        '
        mkdir "$fixture/managed-alias"
        echo '{"providers":{"openai":{"models":{"d3-auto":{"modelID":"gpt-6.1-terra","name":"D3 Auto"}}}},"provider":{"openai":{"options":{"baseURL":"keep"},"models":{"legacy":{}}}}}' > "$fixture/managed-alias/opencode.json"
@@ -133,7 +135,7 @@
        node -e '
          const assert = require("assert");
          const c = require("./fixture/managed-alias/opencode.json");
-         assert.equal(c.providers, undefined);
+         assert.deepEqual(c.providers, require("@INTENT_FILE@")[0].seed.providers);
          assert.deepEqual(c.provider.openai, {options: {baseURL: "keep"}, models: {legacy: {}}});
        '
       mkdir "$fixture/user-model"
@@ -142,7 +144,7 @@
       node -e '
         const assert = require("assert");
         const opencode = require("./fixture/user-model/opencode.json");
-        assert.equal(opencode.model, "openai/auto");
+        assert.equal(opencode.model, "claude-agent/auto");
       '
       mkdir "$fixture/disabled"
       node -e '

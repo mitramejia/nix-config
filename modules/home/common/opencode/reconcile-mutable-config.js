@@ -73,7 +73,11 @@ for (const entry of intent) {
     }
   }
   config.$schema = entry.seed.$schema;
-Object.assign(config, entry.forceKeys ?? {});
+  Object.assign(config, entry.forceKeys ?? {});
+  // The platform owns only the provider IDs present in its seed.
+  if (entry.seed.providers) {
+    config.providers = {...config.providers, ...entry.seed.providers};
+  }
    // Remove only the exact alias previously managed here; retain custom models
    // and provider settings, including the legacy singular provider shape.
    const openai = config.providers?.openai;
