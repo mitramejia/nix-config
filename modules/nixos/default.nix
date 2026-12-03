@@ -13,6 +13,7 @@ in {
     ./nix-ld.nix
     ./nh.nix
     ./ollama.nix
+    ./tailscale.nix
     ./boot.nix
     ./timezone.nix
     ./starship.nix
