@@ -14,7 +14,7 @@ families are excluded. Versions compare numerically, not lexically. If Terra is
 missing the first remaining family in that order backs the alias; with no eligible
 model or an existing native `openai/auto`, the plugin does not create one.
 Separately, Claude Auto (`claude-agent/auto`) uses active Claude Agent subscription models in
-Opus, Sonnet, Haiku, Fable order. Moving family aliases are preferred; otherwise
+Opus, Sonnet, Haiku, Fable order for classification; Sonnet backs the alias when the classifier is unavailable. Moving family aliases are preferred; otherwise
 the newest `claude-<family>-<major>[-<minor>]` release is used, including
 the `[1m]` suffix. Dated snapshots and specialist suffixes are excluded. It only considers
 Claude Agent models and their actual effort-setting variants; budget or
@@ -79,3 +79,10 @@ they are not documented upstream discovery operations, so calling them per turn
 would not improve freshness and could disrupt cached ownership. No speculative
 reload or extra polling is performed. See the OpenCode server plugin transform
 and model API documentation: https://opencode.ai/docs/build/plugins/server
+
+## Classifier health
+
+On Linux, where the classifier runs as a systemd user service, the TUI plugin
+polls `GET /health` on the classifier port every 20 seconds. After about a minute
+of consecutive failures (a grace period for service startup) it shows one warning
+toast per outage, and a confirmation when the classifier returns.

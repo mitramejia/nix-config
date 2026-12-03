@@ -32,7 +32,7 @@ subscription; `anthropic` uses separate API credentials and is not routed.
 Selecting either alias does not switch providers or inspect subscription quota.
 Claude Auto remains the global default.
 The server plugin sends the admitted user message text to the
-fixed `127.0.0.1:8000/v1/systemone` D3 classifier and caches its selection for
+fixed `127.0.0.1:18791/v1/systemone` D3 classifier and caches its selection for
 that session's turn. It selects the newest standard release in each of Terra,
 Sol, Luna and Astra and their supported reasoning efforts. An explicitly selected supported effort
 takes precedence. Missing text, invalid model responses, errors and the bounded
@@ -61,7 +61,7 @@ inherits the parent selection. The alias is added to the active model inventory,
 not provider configuration; the reconciler removes only its exact old managed alias.
 If `openai/auto` already exists, it is left untouched and model routing is disabled.
 The same ownership rule applies independently to `claude-agent/auto`. Its
-classifier fallback is Opus, otherwise Sonnet, Haiku, then Fable. Moving family
+classifier fallback is Sonnet, otherwise Opus, Haiku, then Fable. Moving family
 aliases are preferred; otherwise the newest standard release is used, including
 `[1m]` releases. Dated snapshots and fast variants are excluded. Only catalog
 variants with an effort setting are routed as efforts.

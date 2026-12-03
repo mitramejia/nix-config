@@ -3,7 +3,7 @@
 `decision-model-server` is installed by shared Home Manager on Linux
 and macOS; `opencode-decision-model-server` and `opencode-d3-server` remain
 equivalent compatibility aliases.
-It does not start automatically or change OpenCode's model. The only
+On NixOS a Home Manager systemd user service (`modules/home/nixos/decision-model-server.nix`) runs it on CPU at login with a hash-pinned snapshot and a nixpkgs Python environment; elsewhere it does not start automatically. It never changes OpenCode's model. The only
 implementation today is the D3 adapter in `d3_adapter.py`; the neutral command
 is not a general model selector. Provision the
 reviewed `vllm-sr/d3-lite` snapshot at revision
@@ -44,7 +44,7 @@ D3_PYTHON=/path/to/d3-venv/bin/python decision-model-server \
 Auto chooses PyTorch CUDA (including ROCm) first, then native macOS MPS, then
 CPU, and logs the choice. CUDA numbering follows PyTorch visibility settings;
 `--device` can select `cuda:N`, `cuda`, `mps`, or `cpu`. No Docker is used.
-Server defaults live in `config.py`: automatic device selection, port 8000,
+Server defaults live in `config.py`: automatic device selection, port 18791,
 and non-strict GPU operation. `--snapshot` is required; `--device`, `--port`
 and `--strict-gpu` override those defaults. `D3_PYTHON` selects the provisioned
 interpreter in the shell launcher, and `DECISION_API_KEY` supplies an optional
@@ -69,7 +69,7 @@ The command uses full upstream manifest verification and checks pinned source
 and manifest hashes before importing. Independently review provenance and all
 executable code: these checks and offline environment variables are not a
 sandbox. For strong offline guarantees use network isolation. The server binds
-only `127.0.0.1` (default port 8000, override with `--port`); it is open to
+only `127.0.0.1` (default port 18791, override with `--port`); it is open to
 local clients unless `DECISION_API_KEY` is set. Prompts sent to the server are
 plaintext on loopback.
 

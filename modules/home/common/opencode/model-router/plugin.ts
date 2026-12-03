@@ -20,7 +20,9 @@ return Plugin.define({
       ownsAuto.clear()
       for (const provider of providers) {
         const available = candidates(models.list(provider), false, provider)
-        const base = available[0] && models.get(provider, available[0].id)
+        // Claude Auto's fallback is Sonnet, not the costliest family; Codex Auto keeps its first family.
+        const backing = (provider === "claude-agent" && available.find((item) => /sonnet/.test(item.id))) || available[0]
+        const base = backing && models.get(provider, backing.id)
         if (!base || models.get(provider, "auto")) continue
         models.update(provider, "auto", (model) => {
           Object.assign(model, structuredClone(base), { name: provider === "openai" ? "Codex Auto" : "Claude Auto" })

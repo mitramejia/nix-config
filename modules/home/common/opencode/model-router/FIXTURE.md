@@ -29,7 +29,7 @@ symlinks in a disposable config and checks that the model catalog contains
 `openai/auto`. It then loads a writable copy of the plugin and injects a
 synthetic classifier on an ephemeral loopback port. The manual command above
 only runs the latter routing checks.
-The production plugin still uses `127.0.0.1:8000`; the fixture neither contacts
+The production plugin still uses `127.0.0.1:18791`; the fixture neither contacts
 nor stops an existing service there.
 A synthetic OpenAI endpoint records the actual outbound model and prompt, then
 intentionally rejects inference. The fixture checks catalog selection of Luna with high reasoning effort, malformed

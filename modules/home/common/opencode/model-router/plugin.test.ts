@@ -90,6 +90,13 @@ test("alias injection owns each provider independently and only registers the pr
   expect(Object.keys(h.hooks)).toEqual(["prompt"])
 })
 
+test("Claude Auto falls back to Sonnet when available", async () => {
+  const h = await harness({ inventory: {
+    "claude-agent": { opus: make("claude-agent", "opus"), sonnet: make("claude-agent", "sonnet") },
+  } })
+  expect(h.inventory["claude-agent"].auto.modelID).toBe("sonnet")
+})
+
 test("first real prompt classifies across both providers and pins the same session", async () => {
   const h = await harness({ route: async (_text, items) => ({ model: items.find((item) => item.id === "haiku").id, effort: "high" }) })
   h.session("s", { providerID: "openai", id: "auto", variant: "default" })
@@ -177,6 +184,16 @@ test("classifier failure pins the alias's own backing model and keeps a supporte
   h.session("d", { providerID: "openai", id: "auto" })
   await h.prompt("d", "task")
   expect(h.switches.length).toBe(3)
+})
+
+test("classifier failure pins Claude Auto to Sonnet when it backs the alias", async () => {
+  const h = await harness({
+    inventory: { "claude-agent": { opus: make("claude-agent", "opus"), sonnet: make("claude-agent", "sonnet") } },
+    route: async () => undefined,
+  })
+  h.session("s", { providerID: "claude-agent", id: "auto", variant: "default" })
+  await h.prompt("s", "task")
+  expect(h.switches.at(-1)).toEqual({ sessionID: "s", model: { providerID: "claude-agent", id: "sonnet" } })
 })
 
 test("inactive providers contribute no candidates", async () => {

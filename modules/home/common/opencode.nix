@@ -236,6 +236,7 @@ in {
           "model-router/transport.ts" = "${./opencode}/model-router/transport.ts";
           "model-router-tui/tui.tsx" = "${./opencode}/model-router-tui/tui.tsx";
           "model-router-tui/model.ts" = "${./opencode}/model-router-tui/model.ts";
+          "model-router-tui/health.ts" = "${./opencode}/model-router-tui/health.ts";
           "plugins/herdr-agent-state/tui.ts" = ./opencode/plugins/herdr-agent-state/tui.ts;
         });
 

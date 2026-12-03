@@ -21,6 +21,7 @@
     ./lazygit.nix
     ./zsh.nix
     ./superwhisper.nix
+    ./decision-model-server.nix
   ];
 
   home.file."Pictures/Wallpapers" = {

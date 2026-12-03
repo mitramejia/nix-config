@@ -1,6 +1,6 @@
 // Local defaults and protocol bounds. No credentials are stored here.
 export const routerConfig = {
-  port: 8000,
+  port: 18791,
   budgetMs: 5000,
   maxPinnedSessions: 256,
   classifier: "vllm-sr/d3-lite",
