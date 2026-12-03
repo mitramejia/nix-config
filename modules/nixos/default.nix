@@ -65,7 +65,24 @@ in {
     usbmuxd.enable = true;
     flatpak = {
       enable = true;
-      packages = ["com.stremio.Stremio"];
+      # Notion ships its official Linux app from its own Flatpak repo.
+      remotes = [
+        {
+          name = "flathub";
+          location = "https://dl.flathub.org/repo/flathub.flatpakrepo";
+        }
+        {
+          name = "notion";
+          location = "https://app.linux-packages.notion.com/notion.flatpakrepo";
+        }
+      ];
+      packages = [
+        "com.stremio.Stremio"
+        {
+          appId = "com.notion.app.desktop.notion";
+          origin = "notion";
+        }
+      ];
     };
     avahi = {
       enable = true;
