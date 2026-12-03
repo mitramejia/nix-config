@@ -274,7 +274,7 @@
         }
         {
           workspace = "9";
-          command = "kitty";
+          command = "ghostty";
         }
       ]) "Workspace declarations must derive structured startup commands.";
     assert assertMsg (!duplicateWorkspace.invariants.uniqueWorkspaceNumbers) "Duplicate workspace numbers must be rejected.";

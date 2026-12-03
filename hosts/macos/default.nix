@@ -17,7 +17,7 @@ in {
     }
     {path = "/System/Applications/Messages.app/";}
     {path = "/System/Applications/FaceTime.app/";}
-    {path = "${home.home.homeDirectory}/${home.targets.darwin.linkApps.directory}/kitty.app";}
+    {path = "/Applications/Ghostty.app/";}
     {path = "/System/Applications/Notes.app/";}
     {
       path = "/Applications/WhatsApp.app/";

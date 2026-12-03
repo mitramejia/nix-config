@@ -4,7 +4,7 @@
   options,
   ...
 }: let
-  inherit (import ../variables.nix) keyboardLayout terminal;
+  inherit (import ../variables.nix) keyboardLayout;
 in {
   imports = [
     ./packages.nix
@@ -35,7 +35,7 @@ in {
   nixpkgs.config.allowUnfree = true;
   xdg.terminal-exec = {
     enable = true;
-    settings.default = ["${terminal}.desktop"];
+    settings.default = ["com.mitchellh.ghostty.desktop"];
   };
   fonts.packages = with pkgs; [
     inter

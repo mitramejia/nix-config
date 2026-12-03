@@ -37,7 +37,7 @@
   # Program Options
   # Set default applications for the system.
   browser = "zen-beta"; # Default web browser (e.g. google-chrome-stable for Google Chrome)
-  terminal = "kitty"; # Default terminal emulator
+  terminal = "ghostty"; # Default terminal emulator
   keyboardLayout = "us"; # Keyboard layout configuration
 
   # Extra MIME defaults merged into modules/home/xdg.nix.

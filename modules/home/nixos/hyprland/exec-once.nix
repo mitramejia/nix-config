@@ -20,7 +20,7 @@
     command,
   }: "  hl.exec_cmd(${builtins.toJSON command}, { workspace = ${builtins.toJSON workspace} })\n";
   workspaceStartupLua = lib.concatMapStrings workspaceStartupCommand workspaceStartupCommands;
-  workspaceStartupCheck = assert lib.assertMsg (workspaceStartupLua == "  hl.exec_cmd(\"zen-beta\", { workspace = \"1\" })\n  hl.exec_cmd(\"kitty -e herdr --session 2\", { workspace = \"2\" })\n  hl.exec_cmd(\"kitty -e herdr --session 3\", { workspace = \"3\" })\n  hl.exec_cmd(\"slack\", { workspace = \"5\" })\n  hl.exec_cmd(\"zapzap\", { workspace = \"5\" })\n  hl.exec_cmd(\"obsidian\", { workspace = \"6\" })\n  hl.exec_cmd(\"cider-appimage\", { workspace = \"7\" })\n  hl.exec_cmd(\"kitty\", { workspace = \"9\" })\n") "Hyprland exec-once must preserve workspace startup Lua.";
+  workspaceStartupCheck = assert lib.assertMsg (workspaceStartupLua == "  hl.exec_cmd(\"zen-beta\", { workspace = \"1\" })\n  hl.exec_cmd(\"ghostty -e herdr --session 2\", { workspace = \"2\" })\n  hl.exec_cmd(\"ghostty -e herdr --session 3\", { workspace = \"3\" })\n  hl.exec_cmd(\"slack\", { workspace = \"5\" })\n  hl.exec_cmd(\"zapzap\", { workspace = \"5\" })\n  hl.exec_cmd(\"obsidian\", { workspace = \"6\" })\n  hl.exec_cmd(\"cider-appimage\", { workspace = \"7\" })\n  hl.exec_cmd(\"ghostty\", { workspace = \"9\" })\n") "Hyprland exec-once must preserve workspace startup Lua.";
     pkgs.runCommand "hyprland-workspace-startup-lua" {} "mkdir -p $out";
 in {
   options.private.hyprlandExecOnce.workspaceStartupCheck = lib.mkOption {

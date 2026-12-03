@@ -271,7 +271,7 @@
       {
         _args = [
           (lua ''mod .. " + Return"'')
-          (lua ''hl.dsp.exec_cmd("kitty")'')
+          (lua ''hl.dsp.exec_cmd("ghostty")'')
         ];
       }
       {
