@@ -21,16 +21,16 @@ previous Nix-store links are replaced with mutable files, retaining their data.
 
 ## Model router
 
-The shared global default is `openai/auto` (Codex Auto), reconciled for existing
+The shared global default is `claude-agent/auto` (Claude Auto), reconciled for existing
 mutable configs as well as new ones; activation replaces any global model value.
 Project and session model selections can override it. The alias is available
-only when OpenAI and an eligible family model are active; otherwise OpenCode falls back to another
+only when Claude Agent is connected and has an eligible model; otherwise OpenCode falls back to another
 available text model.
-An independently selectable `claude-agent/auto` (Claude Auto) is added when Claude Agent is
-connected and has an eligible model. Select it to use the Claude Agent
+An independently selectable `openai/auto` (Codex Auto) is added when OpenAI is
+active and has an eligible model. `claude-agent/auto` uses the Claude Agent
 subscription; `anthropic` uses separate API credentials and is not routed.
 Selecting either alias does not switch providers or inspect subscription quota.
-OpenAI remains the global default.
+Claude Auto remains the global default.
 The server plugin sends the admitted user message text to the
 fixed `127.0.0.1:8000/v1/systemone` D3 classifier and caches its selection for
 that session's turn. It selects the newest standard release in each of Terra,

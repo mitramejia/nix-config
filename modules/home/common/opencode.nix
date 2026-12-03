@@ -68,7 +68,7 @@
     {
       "$schema" = "https://opencode.ai/config.json";
       default_agent = "planner";
-      model = "openai/auto";
+      model = "claude-agent/auto";
       plugins = platform.opencode.plugins;
       mcp = mcpServers;
     }
