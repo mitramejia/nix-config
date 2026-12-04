@@ -74,9 +74,9 @@ buffers every stream for clients, such as OpenCode, that offer
 
 On NixOS, OpenCode's built-in `ollama` provider discovers the models served by
 the system Ollama service at `127.0.0.1:11434`; no configuration is seeded. On
-macOS, the reconciler owns `mellum-local` and two OpenAI-compatible providers
-for servers started on demand: `mlx` (MLX LM, `localhost:8888/v1`) and `omlx`
-(oMLX, `127.0.0.1:8000/v1`, key from `OMLX_API_KEY`). Neither server is
+macOS, the reconciler owns two OpenAI-compatible providers for servers started
+on demand: `mlx` (MLX LM, `localhost:8888/v1`) and `omlx` (oMLX,
+`127.0.0.1:8000/v1`, key from `OMLX_API_KEY`). Neither server is
 discovered, so add their model IDs under `providers.<id>.models` in
 `opencode.json`; activation retains user-added models and resets the rest of
 each owned provider.
