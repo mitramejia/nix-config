@@ -74,6 +74,6 @@ test("display names gain the version their ID carries", () => {
     ["claude-haiku-4-5-20251001", "Haiku", "Haiku 4.5"],
     ["claude-opus-4-8", "Opus 4.8", "Opus 4.8"],
     ["opus", "Opus", "Opus"],
-    ["auto", "Claude Auto", "Claude Auto"],
+    ["auto", "Model Router", "Model Router"],
   ]) expect(versionedName(id, name)).toBe(expected)
 })

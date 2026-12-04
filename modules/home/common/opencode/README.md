@@ -21,7 +21,7 @@ previous Nix-store links are replaced with mutable files, retaining their data.
 
 ## Model router
 
-The shared global default is `claude-agent/auto` (Claude Auto), reconciled for
+The shared global default is `claude-agent/auto` (Model Router), reconciled for
 existing mutable configs as well as new ones; activation replaces any global
 model value. Project and session selections can override it. The alias exists
 only while Claude Agent is connected with an eligible model; otherwise OpenCode

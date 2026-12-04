@@ -5,7 +5,7 @@
   # routing decision, so no ROCm build.
   python = import ../common/decision-model-server/python.nix {pkgs = unstablePkgs;};
 in {
-  # OpenCode's model router classifies prompts here; without it Claude Auto
+  # OpenCode's model router classifies prompts here; without it Model Router
   # silently falls back to a single model.
   systemd.user.services.decision-model-server = {
     Unit.Description = "D3 decision model server (OpenCode model router)";

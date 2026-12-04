@@ -1,6 +1,6 @@
 # Model router
 
-An OpenCode server plugin that adds `claude-agent/auto` (Claude Auto). A session
+An OpenCode server plugin that adds `claude-agent/auto` (Model Router). A session
 on the alias is pinned, on its first real prompt, to a real model chosen by a
 local D3 classifier. Claude Agent is currently the only routed provider. The
 code stays provider-neutral: every owned provider gets its own `auto` alias,
@@ -47,7 +47,7 @@ Dependencies point one way: domain → services → adapters → plugin.
 **Routing scope: own provider.** On a session's first real prompt (non-empty,
 no earlier `user` message), when its effective model (stored model, else its
 agent's model, else the configured default) is an owned alias, the classifier
-picks among the alias's own provider's candidates only (Claude Auto among
+picks among the alias's own provider's candidates only (Model Router among
 Claude Agent models). The session is pinned to that
 model and a supported effort. An explicit effort on the alias is passed to the
 classifier and kept only if the chosen model supports it. Routing is per
@@ -133,7 +133,7 @@ and the turn's one failover is spent.
 
 **Pre-emptive divert.** A new session whose alias's provider is already down
 skips classification and starts on the failover target of the alias's backing
-model (Claude Auto backed by Sonnet → the other provider's second tier),
+model (Model Router backed by Sonnet → the other provider's second tier),
 recorded as `Diverted`. This
 avoids spending its first request on a known failure. It counts as that turn's
 failover. With no healthy alternative, which is always the case with one provider, the
@@ -155,7 +155,7 @@ out, including a switch made while classification runs.
 
 Each provider's rules live in `providerCatalogs` (`domain/catalog.ts`). An
 alias considers one enabled, active, text/tool chat release per family, in the
-provider's family order; versions compare numerically. Claude Auto considers
+provider's family order; versions compare numerically. Model Router considers
 Claude Agent subscription models in Opus, Sonnet, Haiku, Fable order,
 preferring moving family aliases, else the newest
 `claude-<family>-<major>[-<minor>]` release (including `[1m]`); dated snapshots

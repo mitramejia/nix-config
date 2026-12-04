@@ -59,7 +59,7 @@ const classifier = http.createServer((req, res) => {
     res.end(JSON.stringify({ model: classifierMode === "invalid" ? "wrong" : "vllm-sr/d3-lite", answers: { route: { type: "choice", choice: chosen[0] } } }))
   })
 })
-// Stands in for the Claude Agent SDK: Claude Auto's provider, served over the Anthropic Messages protocol. It records
+// Stands in for the Claude Agent SDK: Model Router's provider, served over the Anthropic Messages protocol. It records
 // the actual outbound model and prompt; the provider-down scenario rejects the login.
 const sse = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
 const claude = http.createServer((req, res) => {

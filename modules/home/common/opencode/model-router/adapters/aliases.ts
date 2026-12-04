@@ -5,7 +5,7 @@ type ModelEditor = Parameters<Parameters<Plugin.Context["model"]["transform"]>[0
 
 type Selection = Readonly<{ providerID: string; id: string }>
 
-const aliasNames: Readonly<Record<ProviderID, string>> = { "claude-agent": "Claude Auto" }
+const aliasNames: Readonly<Record<ProviderID, string>> = { "claude-agent": "Model Router" }
 
 // The `auto` aliases this plugin injected, keyed by provider, with the real model each one clones.
 export class Aliases {
@@ -20,7 +20,7 @@ export class Aliases {
   }
 
   // Names first get the version their ID carries. Then a native `auto` wins independently per provider; each alias
-  // clones its provider's backing family (Sonnet for Claude Auto), else its first available family, under its own name.
+  // clones its provider's backing family (Sonnet for Model Router), else its first available family, under its own name.
   readonly inject = (models: ModelEditor): void => {
     this.#backing.clear()
     for (const provider of providers) {

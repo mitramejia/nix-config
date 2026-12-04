@@ -9,7 +9,7 @@ const intervalMs = 20_000
 export default Plugin.define({
   id: "local.routed-model",
   setup(ctx) {
-    // Without the classifier, Claude Auto silently falls back to one model.
+    // Without the classifier, Model Router silently falls back to one model.
     let health = initialHealth
     let stopped = false
     const poll = async () => {

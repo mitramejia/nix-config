@@ -141,14 +141,14 @@ async function harness(options: {
   }
 }
 
-const claudeAuto = (variant?: string): Ref => ({ providerID: "claude-agent", id: "auto", ...(variant ? { variant } : {}) })
+const modelRouter = (variant?: string): Ref => ({ providerID: "claude-agent", id: "auto", ...(variant ? { variant } : {}) })
 
 test("alias injection owns only configured providers and registers the prompt and retry hooks", async () => {
   const h = await harness({ inventory: {
     "claude-agent": { opus: make("claude-agent", "opus"), haiku: make("claude-agent", "haiku") },
     anthropic: { "claude-opus-4-6": make("anthropic", "claude-opus-4-6") },
   } })
-  expect(h.inventory["claude-agent"].auto.name).toBe("Claude Auto")
+  expect(h.inventory["claude-agent"].auto.name).toBe("Model Router")
   expect(h.inventory["claude-agent"].auto.modelID).toBe("opus")
   expect(h.inventory.anthropic.auto).toBeUndefined()
   // No per-turn resolve hook: synthetic and idle wakes are never touched by the router.
@@ -163,11 +163,11 @@ test("model names gain the version their ID carries; the alias keeps its own nam
   } } })
   h.transform()
   const names = Object.fromEntries(Object.values(h.inventory["claude-agent"]).map((item: any) => [item.id, item.name]))
-  expect(names).toEqual({ "claude-opus-5": "Opus 5", "claude-opus-4-8": "Opus 4.8", opus: "Opus", auto: "Claude Auto" })
+  expect(names).toEqual({ "claude-opus-5": "Opus 5", "claude-opus-4-8": "Opus 4.8", opus: "Opus", auto: "Model Router" })
   expect(h.inventory["claude-agent"].auto.modelID).toBe("opus")
 })
 
-test("Claude Auto is backed by Sonnet when available", async () => {
+test("Model Router is backed by Sonnet when available", async () => {
   const h = await harness({ inventory: {
     "claude-agent": { opus: make("claude-agent", "opus"), sonnet: make("claude-agent", "sonnet") },
   } })
@@ -177,7 +177,7 @@ test("Claude Auto is backed by Sonnet when available", async () => {
 test("an inactive provider gets no alias and its sessions are not routed", async () => {
   const h = await harness({ inventory: { anthropic: { "claude-opus-4-6": make("anthropic", "claude-opus-4-6") } }, route: async () => ({ model: "opus" }) })
   expect(h.inventory["claude-agent"]).toBeUndefined()
-  h.session("s", claudeAuto())
+  h.session("s", modelRouter())
   await h.prompt("s", "task")
   expect(h.classified).toEqual([])
   expect(h.switches).toEqual([])
@@ -185,7 +185,7 @@ test("an inactive provider gets no alias and its sessions are not routed", async
 
 test("first real prompt classifies among the alias's provider and pins the same session", async () => {
   const h = await harness({ route: async (_text, items) => ({ model: items.at(-1)!.id, effort: "high" }) })
-  h.session("claude", claudeAuto("default"))
+  h.session("claude", modelRouter("default"))
   await h.prompt("claude", "first task")
   expect(h.classified).toEqual([{ text: "first task", items: ["opus", "haiku"], explicit: undefined }])
   expect(h.switches).toEqual([{ sessionID: "claude", model: { providerID: "claude-agent", id: "haiku", variant: "high" } }])
@@ -199,19 +199,19 @@ test("a classifier answer from another provider's catalog is not pinned; the ali
     },
     route: async () => ({ model: "claude-opus-4-6", effort: "high" }),
   })
-  h.session("s", claudeAuto())
+  h.session("s", modelRouter())
   await h.prompt("s", "task")
   expect(h.switches).toEqual([{ sessionID: "s", model: { providerID: "claude-agent", id: "opus" } }])
 })
 
 test("later turns never reclassify; a client re-committing auto gets the same pin back", async () => {
   const h = await harness({ route: async () => ({ model: "haiku", effort: "high" }) })
-  const s = h.session("s", claudeAuto())
+  const s = h.session("s", modelRouter())
   await h.prompt("s", "first")
   await h.prompt("s", "second")
   expect(h.classified.length).toBe(1)
   expect(h.switches.length).toBe(1)
-  s.model = claudeAuto("default")
+  s.model = modelRouter("default")
   await h.prompt("s", "third")
   expect(h.classified.length).toBe(1)
   expect(h.switches.at(-1)).toEqual({ sessionID: "s", model: { providerID: "claude-agent", id: "haiku", variant: "high" } })
@@ -219,7 +219,7 @@ test("later turns never reclassify; a client re-committing auto gets the same pi
 
 test("an alias session with prior user history (e.g. after restart) is not classified", async () => {
   const h = await harness({ route: async () => ({ model: "opus" }) })
-  const s = h.session("s", claudeAuto())
+  const s = h.session("s", modelRouter())
   s.history.push({ type: "user", id: "old", text: "historical" }, { type: "assistant" }, { type: "idle" })
   await h.prompt("s", "later turn")
   expect(h.classified).toEqual([])
@@ -230,7 +230,7 @@ test("explicit models, native aliases, empty prompts and agent models bypass rou
   const h = await harness({ route: async () => ({ model: "opus" }), agents: { pinned: { model: { providerID: "claude-agent", id: "opus" } } } })
   h.session("explicit", { providerID: "claude-agent", id: "haiku", variant: "high" })
   h.session("other", { providerID: "anthropic", id: "auto" })
-  h.session("empty", claudeAuto())
+  h.session("empty", modelRouter())
   h.session("agent", undefined, "pinned")
   await h.prompt("explicit", "task")
   await h.prompt("other", "task")
@@ -240,13 +240,13 @@ test("explicit models, native aliases, empty prompts and agent models bypass rou
   expect(h.switches).toEqual([])
   h.inventory["claude-agent"].auto = { id: "auto", modelID: "auto", providerID: "claude-agent", name: "native" }
   h.transform()
-  h.session("native", claudeAuto())
+  h.session("native", modelRouter())
   await h.prompt("native", "task")
   expect(h.classified).toEqual([])
 })
 
 test("a session without a stored model routes when the configured default is an owned alias", async () => {
-  const h = await harness({ route: async () => ({ model: "opus", effort: "max" }), defaultModel: claudeAuto() })
+  const h = await harness({ route: async () => ({ model: "opus", effort: "max" }), defaultModel: modelRouter() })
   h.session("child", undefined, "worker")
   await h.prompt("child", "subagent task")
   expect(h.switches).toEqual([{ sessionID: "child", model: { providerID: "claude-agent", id: "opus", variant: "max" } }])
@@ -254,7 +254,7 @@ test("a session without a stored model routes when the configured default is an 
 
 test("explicit alias effort is passed to the classifier and kept only where supported", async () => {
   const h = await harness({ route: async (_t, _i, explicit) => ({ model: "haiku", effort: explicit }) })
-  h.session("s", claudeAuto("max"))
+  h.session("s", modelRouter("max"))
   await h.prompt("s", "task")
   expect(h.classified[0].explicit).toBe("max")
   expect(h.switches[0].model).toEqual({ providerID: "claude-agent", id: "haiku" })
@@ -266,30 +266,30 @@ test("classifier failure pins the alias's backing model and keeps a supported ex
     if (fail === "throw") throw new Error("down")
     return fail === "unknown" ? { model: "not-in-inventory" } : undefined
   } })
-  h.session("a", claudeAuto("default"))
+  h.session("a", modelRouter("default"))
   await h.prompt("a", "task")
   expect(h.switches.at(-1)).toEqual({ sessionID: "a", model: { providerID: "claude-agent", id: "opus" } })
   fail = "throw"
-  h.session("b", claudeAuto("max"))
+  h.session("b", modelRouter("max"))
   await h.prompt("b", "task")
   expect(h.switches.at(-1)).toEqual({ sessionID: "b", model: { providerID: "claude-agent", id: "opus", variant: "max" } })
   fail = "unknown"
-  h.session("c", claudeAuto())
+  h.session("c", modelRouter())
   await h.prompt("c", "task")
   expect(h.switches.at(-1)).toEqual({ sessionID: "c", model: { providerID: "claude-agent", id: "opus" } })
   // A missing backing model leaves the alias unchanged rather than guessing.
   h.inventory["claude-agent"].opus.enabled = false
-  h.session("d", claudeAuto())
+  h.session("d", modelRouter())
   await h.prompt("d", "task")
   expect(h.switches.length).toBe(3)
 })
 
-test("classifier failure pins Claude Auto to Sonnet when it backs the alias", async () => {
+test("classifier failure pins Model Router to Sonnet when it backs the alias", async () => {
   const h = await harness({
     inventory: { "claude-agent": { opus: make("claude-agent", "opus"), sonnet: make("claude-agent", "sonnet") } },
     route: async () => undefined,
   })
-  h.session("s", claudeAuto("default"))
+  h.session("s", modelRouter("default"))
   await h.prompt("s", "task")
   expect(h.switches.at(-1)).toEqual({ sessionID: "s", model: { providerID: "claude-agent", id: "sonnet" } })
 })
@@ -297,7 +297,7 @@ test("classifier failure pins Claude Auto to Sonnet when it backs the alias", as
 test("concurrent first prompts share one classification, and a manual switch during it wins", async () => {
   let release!: () => void
   const h = await harness({ route: async () => { await new Promise<void>((resolve) => { release = resolve }); return { model: "haiku" } } })
-  const s = h.session("s", claudeAuto())
+  const s = h.session("s", modelRouter())
   const first = h.hooks.prompt({ sessionID: "s", messageID: "1", prompt: { text: "one" }, delivery: "steer" })
   const second = h.hooks.prompt({ sessionID: "s", messageID: "2", prompt: { text: "two" }, delivery: "steer" })
   await new Promise((resolve) => setTimeout(resolve, 10))
@@ -305,7 +305,7 @@ test("concurrent first prompts share one classification, and a manual switch dur
   await Promise.all([first, second])
   expect(h.classified.length).toBe(1)
   expect(h.switches.map((item) => item.model.id)).toEqual(["haiku"])
-  const t = h.session("t", claudeAuto())
+  const t = h.session("t", modelRouter())
   const pending = h.prompt("t", "task")
   await new Promise((resolve) => setTimeout(resolve, 10))
   t.model = { providerID: "claude-agent", id: "opus" }
@@ -334,12 +334,12 @@ test("loopback classifier routes within the alias's provider with effort through
   try {
     const port = (server.address() as net.AddressInfo).port
     const h = await harness({ classifier: { port, budgetMs: 5000 } })
-    h.session("s", claudeAuto())
+    h.session("s", modelRouter())
     await h.prompt("s", "small task")
     expect(Object.keys(received[0].questions.route.criteria).length).toBe(2)
     expect(h.switches[0].model).toEqual({ providerID: "claude-agent", id: "haiku", variant: "high" })
     invalid = true
-    h.session("t", claudeAuto())
+    h.session("t", modelRouter())
     await h.prompt("t", "task")
     expect(h.switches[1].model).toEqual({ providerID: "claude-agent", id: "opus" })
   } finally {
@@ -347,20 +347,20 @@ test("loopback classifier routes within the alias's provider with effort through
   }
 })
 
-// A Claude Auto session routed to Haiku.
+// A Model Router session routed to Haiku.
 async function routed() {
   const h = await harness({ route: async (_text, items) => ({ model: items.at(-1)!.id, effort: "high" }) })
-  h.session("claude", claudeAuto())
+  h.session("claude", modelRouter())
   await h.prompt("claude", "task")
   h.switches.length = 0
   return h
 }
 
-// Whether a new Claude Auto session is classified: it is while Claude is healthy; while Claude is down it starts
+// Whether a new Model Router session is classified: it is while Claude is healthy; while Claude is down it starts
 // on the alias's backing model without asking the classifier.
 async function classifiesNewSession(h: Awaited<ReturnType<typeof harness>>, sessionID: string) {
   const before = h.classified.length
-  h.session(sessionID, claudeAuto())
+  h.session(sessionID, modelRouter())
   await h.prompt(sessionID, "task")
   return h.classified.length > before
 }
@@ -424,7 +424,7 @@ test("failures in sessions the router does not own say nothing about provider he
 
 test("a session on an owned alias without a pin still reports its provider's failures", async () => {
   const h = await harness({ route: async () => ({ model: "haiku" }) })
-  const s = h.session("s", claudeAuto())
+  const s = h.session("s", modelRouter())
   s.history.push({ type: "user", id: "old", text: "before restart" })
   await h.prompt("s", "later turn")
   expect(await h.retry("s", auth401)).toEqual({ retry: false })
