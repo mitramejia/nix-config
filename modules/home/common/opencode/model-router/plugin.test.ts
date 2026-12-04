@@ -390,6 +390,24 @@ test("a local network loss never fails over or takes the provider down", async (
   expect(h.switches).toEqual([{ sessionID: "claude", model: luna }])
 })
 
+test("a connection that never reached the provider leaves the decision alone however often it fails", async () => {
+  const h = await routed()
+  const refused = { type: "provider.transport", message: "ECONNREFUSED: Unable to connect. Is the computer able to access the url?" }
+  const proxyOffline = {
+    type: "provider.internal", message: "Bad Gateway", status: 502,
+    response: { body: '{"error": {"message": "Failed to connect to upstream API.", "type": "connection_error", "code": "upstream_unreachable"}}' },
+  }
+  for (const attempt of [4, 5, 6]) {
+    expect(await h.retry("codex", refused, attempt)).toEqual({ retry: false })
+    expect(await h.retry("codex", proxyOffline, attempt)).toEqual({ retry: false })
+  }
+  expect(h.switches).toEqual([])
+  expect(h.notices).toEqual([])
+  // OpenAI was never marked down, so Claude can still fail over to it.
+  expect(await h.retry("claude", auth401)).toEqual({ retry: true, delay: 0 })
+  expect(h.switches).toEqual([{ sessionID: "claude", model: luna }])
+})
+
 test("no failover when the target provider is down; the decision is left untouched", async () => {
   const h = await routed()
   await h.retry("claude", auth401)

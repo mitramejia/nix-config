@@ -62,17 +62,28 @@ effort question keeps the chosen model without an effort.
 OpenCode's error type is trusted when it is specific: a 403 it types as
 `provider.content-filter`, `provider.quota` or `provider.chatgpt-limit` stays
 `Other`. Status and body are read only when the type is `provider.unknown`,
-`provider.internal` or absent. One exception comes first: a `provider.transport`
-failure OpenCode traced to this machine's network (its message reads "Can't
-reach … Check the network connection.") is `Other`, because failing over can't
-help; OpenCode keeps retrying it.
+`provider.internal` or absent.
+
+The router fails over only when the provider answered with an error. A
+connection that failed or stalled before an answer (refused, DNS, no route,
+reset, timeout) says nothing about the provider and is usually this machine's
+network, where the other provider is just as unreachable; it is `Other`, and
+OpenCode keeps retrying it. So a `provider.transport` or `provider.timeout`
+failure is `Unavailable` only when it carries a 5xx status. Headroom answers
+for an upstream it could not reach with its own 502, but its body names the
+cause with a fixed code (`upstream_unreachable`, `upstream_timeout`,
+`upstream_tls_error` or `upstream_protocol_error`), and that body is `Other`
+too. An error body without one of these codes is the provider's own answer.
+One limitation remains: Headroom's catch-all for a failed non-streaming request
+is a 502 reading "An error occurred while processing your request" with no
+code, which can't be told apart from a provider fault and stays `Unavailable`.
 
 | Kind          | Specific type         | Unknown, internal or untyped                                                                                                                                     |
 | ------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `AuthExpired` | `provider.auth`       | status 401 or 403; a 5xx or `provider.internal` whose message or body says `Upstream returned 401/403`, `token has expired`, `authentication` or `unauthorized` (Headroom reports an upstream 401 as its own 500) |
 | `RateLimited` | `provider.rate-limit` | status 429                                                                                                                                                       |
-| `Unavailable` | `provider.transport`, `provider.timeout` | any other 5xx; `provider.internal`                                                                                                            |
-| `Other`       | every other type (bad requests, content filters, quota, tool errors); local network loss | anything else                                                                                  |
+| `Unavailable` | `provider.transport` or `provider.timeout` with a 5xx status | any other 5xx; `provider.internal`                                                                                     |
+| `Other`       | `provider.transport` or `provider.timeout` without a 5xx status; every other type (bad requests, content filters, quota, tool errors) | a body with a Headroom connection code; anything else                 |
 
 **Provider health.** A failover-worthy failure marks its provider down:
 `AuthExpired` for 10 minutes, `Unavailable` for 1 minute. `RateLimited` and

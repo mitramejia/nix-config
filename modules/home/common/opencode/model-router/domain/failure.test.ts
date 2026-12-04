@@ -2,6 +2,10 @@ import { expect, test } from "bun:test"
 import { classifyFailure, type FailureKind, type ProviderFailure } from "./failure"
 
 const headroomAuth = '{"type":"error","error":{"type":"server_error","message":"Upstream returned 401"}}'
+// Headroom's streaming error event (proxy/handlers/streaming.py) and passthrough body (proxy/handlers/openai.py).
+const headroomUnreachable = 'event: error\ndata: {"type": "error", "error": {"type": "connection_error", "message": "Failed to connect to upstream API. (request_id=hr_1)", "code": "upstream_unreachable"}, "request_id": "hr_1"}\n\n'
+const headroomTimeout = 'event: error\ndata: {"type": "error", "error": {"type": "connection_error", "message": "Upstream API did not respond in time. (request_id=hr_2)", "code": "upstream_timeout"}, "request_id": "hr_2"}\n\n'
+const headroomPassthroughUnreachable = '{"error": {"message": "Failed to connect to upstream API.", "type": "connection_error", "code": "upstream_unreachable"}}'
 
 test.each<[string, ProviderFailure, FailureKind]>([
   ["provider.auth type", { type: "provider.auth", message: "invalid key" }, "AuthExpired"],
@@ -19,10 +23,18 @@ test.each<[string, ProviderFailure, FailureKind]>([
   ["unknown 503", { type: "provider.unknown", status: 503 }, "Unavailable"],
   ["untyped 503", { status: 503 }, "Unavailable"],
   ["provider.internal without status", { type: "provider.internal", message: "overloaded" }, "Unavailable"],
-  ["provider-side transport", { type: "provider.transport", message: "socket hang up" }, "Unavailable"],
+  ["transport failure while reading a 502", { type: "provider.transport", message: "Connection lost", status: 502 }, "Unavailable"],
+  ["timeout while reading a 504", { type: "provider.timeout", message: "timed out", status: 504 }, "Unavailable"],
+  ["connection refused", { type: "provider.transport", message: "ECONNREFUSED: Unable to connect. Is the computer able to access the url?" }, "Other"],
+  ["connection reset", { type: "provider.transport", message: "socket hang up" }, "Other"],
+  ["stream dropped after a 200", { type: "provider.transport", message: "Connection lost", status: 200 }, "Other"],
   ["local network loss", { type: "provider.transport", message: "Can't reach api.openai.com. Check the network connection. (getaddrinfo ENOTFOUND)" }, "Other"],
   ["local network loss, unknown host", { type: "provider.transport", message: "Can't reach the provider. Check the network connection. (fetch failed)" }, "Other"],
-  ["timeout", { type: "provider.timeout", message: "timed out" }, "Unavailable"],
+  ["timeout", { type: "provider.timeout", message: "timed out" }, "Other"],
+  ["Headroom cannot reach the upstream", { type: "provider.internal", message: "Bad Gateway", status: 502, response: { body: headroomUnreachable } }, "Other"],
+  ["Headroom upstream timed out", { type: "provider.unknown", status: 502, response: { body: headroomTimeout } }, "Other"],
+  ["Headroom passthrough cannot reach the upstream", { type: "provider.internal", status: 502, response: { body: headroomPassthroughUnreachable } }, "Other"],
+  ["Headroom forwarding an upstream 503", { type: "provider.internal", status: 503, response: { body: '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}' } }, "Unavailable"],
   ["invalid request", { type: "provider.invalid-request", message: "bad", status: 400 }, "Other"],
   ["content filter", { type: "provider.content-filter", message: "refused" }, "Other"],
   ["quota", { type: "provider.quota", message: "out of credit", status: 402 }, "Other"],
