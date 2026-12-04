@@ -228,10 +228,16 @@
       (mk "Super+MouseDown" "Next workspace" {workspace = "e+1";})
       (mk "Super+MouseUp" "Previous workspace" {workspace = "e-1";})
     ]
-    ++ mediaBindings;
+    ++ mediaBindings
+    ++ [pushToTalk];
 
-  # Superwhisper binds its own push-to-talk key; see ../superwhisper.nix.
-  releaseBindings = [];
+  # Hold Right Super to dictate. Superwhisper's own shortcut bridge is
+  # unreliable, so drive its CLI directly on press and release.
+  superwhisper = lib.getExe config.services.superwhisper.package;
+  pushToTalk = (mk "Super+Super_R" "Dictate with Superwhisper (hold)" {exec = "${superwhisper} start";}) // {documentationKey = "Right Super (hold)";};
+  releaseBindings = [
+    ((mk "Super+Super_R" "Stop Superwhisper dictation" {exec = "${superwhisper} stop";}) // {document = false;})
+  ];
 
   mouseBindings = [
     (mkMouse "Super+mouse:272" {moveWindow = null;})

@@ -34,10 +34,10 @@
   services.superwhisper = {
     enable = true;
     settings = {
-      # Hold Right Super to dictate, through Superwhisper's own Hyprland
-      # bindings. Left Super stays free for every other Super shortcut.
+      # Push-to-talk is a plain Hyprland bind (hyprland/binds.nix); disable
+      # Superwhisper's own so both don't fire.
       shortcuts = {
-        hold = "RightSuper";
+        hold = "none";
         toggle = "none";
       };
       general.language = "auto";
