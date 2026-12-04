@@ -73,6 +73,14 @@
     mcp-catalog-adapters = home.private.mcpCatalogAdaptersCheck;
     rtk-global-integration = home.private.rtkCheck;
     zen-browser-config = home.private.zenBrowserCheck;
+    decision-model-server-unit = let
+      pkgs = validationPkgs.${host.system};
+    in
+      pkgs.runCommand "decision-model-server-unit" {nativeBuildInputs = [pkgs.python3];} ''
+        cd ${../modules/home/common/decision-model-server}
+        python3 -B -m unittest -v test_launcher
+        touch "$out"
+      '';
   };
   validators = forSupportedSystems (system: let
     pkgs = validationPkgs.${system};
@@ -148,12 +156,9 @@ in {
       # fixture only from model-router/release-gate.sh, outside the Nix builder.
       opencode-auto-e2e =
         linuxValidationPkgs.runCommand "opencode-auto-build-and-unit" {
-          nativeBuildInputs = [linuxValidationPkgs.python3];
         } ''
           test -x ${openCodeE2ERunner}/bin/opencode-auto-e2e-runner
           test -d ${openCodePackage.localPluginsCheck}
-          cd ${../modules/home/common/decision-model-server}
-          python3 -B -m unittest -v test_launcher
           touch "$out"
         '';
     };
