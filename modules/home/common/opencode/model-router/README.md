@@ -196,9 +196,9 @@ already active provider.
 
 `../model-router-tui/` shows router notices as toasts and the model recorded on
 the latest assistant message of the current turn in the sidebar (`unknown`
-before a response, `auto (not routed)` when the alias was not switched). On
-Linux, where the classifier runs as a systemd user service, it polls
-`GET /health` every 20 seconds and warns once per outage after about a minute,
+before a response, `auto (not routed)` when the alias was not switched). Where
+the classifier runs as a managed service (a systemd user service on NixOS, a
+launchd agent on macOS), it polls `GET /health` every 20 seconds and warns once per outage after about a minute,
 then confirms recovery.
 
 ## Tests and validation

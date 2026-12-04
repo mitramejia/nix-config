@@ -1,6 +1,6 @@
 import { Plugin } from "@opencode/plugin/tui"
 import { routerConfig } from "../model-router/config"
-import { initialHealth, probe, shouldPoll, step } from "./health"
+import { initialHealth, probe, shouldPoll, statusCommand, step } from "./health"
 import { routedModel } from "./model"
 import { showRouterNotices } from "./notices"
 
@@ -20,7 +20,7 @@ export default Plugin.define({
         ctx.ui.toast.show({
           variant: "warning",
           title: "Model router offline",
-          message: `Classifier on 127.0.0.1:${routerConfig.port} is unreachable; Auto models use their fallback. Check: systemctl --user status decision-model-server`,
+          message: `Classifier on 127.0.0.1:${routerConfig.port} is unreachable; Auto models use their fallback. Check: ${statusCommand()}`,
           duration: 15_000,
         })
       } else if (next.event === "recovered") {

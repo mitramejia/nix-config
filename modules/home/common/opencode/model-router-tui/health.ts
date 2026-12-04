@@ -4,9 +4,18 @@ export type Step = { state: Health; event?: "down" | "recovered" }
 
 export const initialHealth: Health = { failures: 0, warned: false }
 
-// The classifier runs as a systemd user service on NixOS only.
+// The classifier runs as a systemd user service on NixOS and a launchd agent on macOS.
+const statusCommands: Record<string, string> = {
+  linux: "systemctl --user status decision-model-server",
+  darwin: "launchctl print gui/$UID/org.nix-community.home.decision-model-server",
+}
+
+export function statusCommand(platform: string = process.platform): string | undefined {
+  return statusCommands[platform]
+}
+
 export function shouldPoll(platform: string = process.platform): boolean {
-  return platform === "linux"
+  return statusCommand(platform) !== undefined
 }
 
 export function step(state: Health, ok: boolean, threshold = 4): Step {

@@ -1,9 +1,16 @@
 import { expect, test } from "bun:test"
-import { initialHealth, shouldPoll, step } from "./health"
+import { initialHealth, shouldPoll, statusCommand, step } from "./health"
 
-test("polls only on Linux, where the classifier service exists", () => {
+test("polls only where the classifier runs as a managed service", () => {
   expect(shouldPoll("linux")).toBe(true)
-  expect(shouldPoll("darwin")).toBe(false)
+  expect(shouldPoll("darwin")).toBe(true)
+  expect(shouldPoll("win32")).toBe(false)
+})
+
+test("names the platform's service manager in the status hint", () => {
+  expect(statusCommand("linux")).toBe("systemctl --user status decision-model-server")
+  expect(statusCommand("darwin")).toBe("launchctl print gui/$UID/org.nix-community.home.decision-model-server")
+  expect(statusCommand("win32")).toBeUndefined()
 })
 
 test("warns once after the grace period, then reports recovery", () => {
