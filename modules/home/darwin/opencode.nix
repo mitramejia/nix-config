@@ -40,6 +40,22 @@ in {
               };
             };
           };
+          # Started on demand, outside Home Manager. Neither server reports
+          # models in a form OpenCode discovers, so add model IDs to these
+          # providers in opencode.json; the reconciler keeps them.
+          mlx = {
+            name = "MLX LM";
+            package = "@opencode/ai/providers/openai-compatible";
+            settings.baseURL = "http://localhost:8888/v1";
+          };
+          omlx = {
+            name = "oMLX";
+            package = "@opencode/ai/providers/openai-compatible";
+            settings = {
+              baseURL = "http://127.0.0.1:8000/v1";
+              apiKey = "{env:OMLX_API_KEY}";
+            };
+          };
         };
       };
     };

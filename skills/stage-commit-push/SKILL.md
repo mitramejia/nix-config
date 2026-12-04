@@ -5,9 +5,8 @@ description: Stage selected repository changes, create one or several atomic con
 
 # Stage, Commit, Push
 
-Spawn exactly one `worker` agent with `fork_turns: "none"`, model
-`openai/gpt-6.1-terra`, and reasoning effort `high`. The worker owns all Git changes
-for this workflow. Tell it that it is not alone in the codebase and must not
+Spawn exactly one `worker` agent with a fresh context, not a fork of this
+conversation. The worker owns all Git changes for this workflow. Tell it that it is not alone in the codebase and must not
 revert others' work.
 
 Give the worker the user request and these requirements:

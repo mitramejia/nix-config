@@ -25,12 +25,10 @@ The shared global default is `claude-agent/auto` (Claude Auto), reconciled for
 existing mutable configs as well as new ones; activation replaces any global
 model value. Project and session selections can override it. The alias exists
 only while Claude Agent is connected with an eligible model; otherwise OpenCode
-falls back to another available text model. `openai/auto` (Codex Auto) is added
-when OpenAI is active with an eligible model. `anthropic` uses separate API
+falls back to another available text model. `anthropic` uses separate API
 credentials and is not routed. An existing native `auto` is left untouched and
 disables routing for that provider. The alias lives in the active model
-inventory, not provider configuration; the reconciler removes only its exact
-old managed alias.
+inventory, not provider configuration.
 
 The router classifies a session's first prompt through the local D3 classifier
 at `127.0.0.1:18791/v1/systemone` (plaintext loopback; no credentials or
@@ -66,7 +64,20 @@ arguments. Arguments are passed to OpenCode as written, so `oc run …` and
 
 The launcher in [opencode.nix](../opencode.nix) uses a dedicated proxy on
 port 18788 with `HEADROOM_NO_CCR_RESPONSE_HANDLING=1`. This keeps request
-compression enabled while preserving the streaming required by ChatGPT OAuth.
+compression enabled while preserving streamed responses: otherwise Headroom
+buffers every stream for clients, such as OpenCode, that offer
+`headroom_retrieve`.
+
+## Local model providers
+
+On NixOS, OpenCode's built-in `ollama` provider discovers the models served by
+the system Ollama service at `127.0.0.1:11434`; no configuration is seeded. On
+macOS, the reconciler owns `mellum-local` and two OpenAI-compatible providers
+for servers started on demand: `mlx` (MLX LM, `localhost:8888/v1`) and `omlx`
+(oMLX, `127.0.0.1:8000/v1`, key from `OMLX_API_KEY`). Neither server is
+discovered, so add their model IDs under `providers.<id>.models` in
+`opencode.json`; activation retains user-added models and resets the rest of
+each owned provider.
 
 ## Agents and routing
 
@@ -77,14 +88,15 @@ and `mobile-check` select `worker`. Planner defaults narrow codebase and externa
 metrics lookups to the read-only scout, uses triage for unclear requests, and
 routes implementation to a bounded worker. PR and branch-diff reviews, comments,
 and replies default to `pr-reviewer`; its OpenCode profile is rendered from the
-shared Codex prompt in `../codex/agents/pr-reviewer.toml`, adapting only the skill
+shared prompt in `../agents/prompts/pr-reviewer.md`, adapting only the skill
 reference for OpenCode. Requested or complementary mobile-platform reviews and
 release-risk audits use `mobile-reviewer`. Appium E2E runs and repairs use
 `worker` with the existing mobile E2E skills.
 
 Agent files omit model selections so they do not pin a model. Their V2
 frontmatter uses an ordered `permissions` list. Permissions stay open; only planner and
-reviewer roles deny edits. Agents omit `temperature` because GPT-6.2 rejects it.
+reviewer roles deny edits. Agents omit `temperature` so each model keeps its
+own default.
 
 Following the updated upstream `implement-spec` practice, each implementation
 ticket and review-fix pass gets a fresh child context. Independent read-only

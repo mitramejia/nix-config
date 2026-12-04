@@ -18,10 +18,10 @@ Use these defaults unless the user explicitly overrides them.
 ## Workflow
 
 ### 1) Collect diff context
-Run:
+Run this skill's bundled script, relative to the skill directory:
 
 ```bash
-"$CODEX_HOME/skills/linear-issue-from-diff/scripts/collect_git_diff_context.sh"
+scripts/collect_git_diff_context.sh
 ```
 
 This returns:

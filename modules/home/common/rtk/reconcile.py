@@ -120,13 +120,11 @@ def instructions(path, content):
     write(path, text.rstrip() + ("\n\n" if text.strip() else "") + block)
 
 
-def reconcile(home, codex, claude, opencode, executable, content):
-    del home  # Explicit roots allow CODEX_HOME and XDG_CONFIG_HOME overrides.
+def reconcile(home, claude, opencode, executable, content):
+    del home  # Explicit roots allow CLAUDE_CONFIG_DIR and XDG_CONFIG_HOME overrides.
     operations = [
         (hooks, Path(claude) / "settings.json", ("claude", executable)),
-        (hooks, Path(codex) / "hooks.json", ("codex", executable)),
         (instructions, Path(claude) / "CLAUDE.md", (content,)),
-        (instructions, Path(codex) / "AGENTS.md", (content,)),
         (instructions, Path(opencode) / "AGENTS.md", (content,)),
     ]
     for operation, path, args in operations:
@@ -139,5 +137,5 @@ def reconcile(home, codex, claude, opencode, executable, content):
 
 
 if __name__ == "__main__":
-    home, codex, claude, opencode, executable, content_path = sys.argv[1:]
-    reconcile(home, codex, claude, opencode, executable, Path(content_path).read_text())
+    home, claude, opencode, executable, content_path = sys.argv[1:]
+    reconcile(home, claude, opencode, executable, Path(content_path).read_text())

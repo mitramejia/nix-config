@@ -56,7 +56,6 @@
     hasPackage = package: builtins.any (installed: installed.drvPath == package.drvPath) home.home.packages;
   in
     assert nixpkgs.lib.assertMsg (hasPackage unstable.claude-code) "Claude Code must come from unstable";
-    assert nixpkgs.lib.assertMsg (hasPackage unstable.codex) "Codex must come from unstable";
     assert nixpkgs.lib.assertMsg (home.programs.opencode.enable && opencode.drvPath == unstable.opencode.drvPath && opencode.src == unstable.opencode.src && opencode.node_modules.drvPath == unstable.opencode.node_modules.drvPath) "OpenCode must use the unstable source and dependencies";
     assert nixpkgs.lib.assertMsg (opencode.localPluginsCheck.drvPath == opencode.sourceChecks.localPluginsCheck.drvPath) "OpenCode source checks must expose the local plugin check";
       pkgs.runCommand "ai-tools-source-check" {} "touch $out";

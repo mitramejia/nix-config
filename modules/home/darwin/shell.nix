@@ -50,7 +50,6 @@
       pa = "pnpm add";
       y = "yarn";
       vim = "nvim";
-      codex-oss = "codex -p gpt-oss-20b-lmstudio --oss";
     };
   };
 }

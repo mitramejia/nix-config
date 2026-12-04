@@ -1,5 +1,5 @@
 {lib}: let
-  # Each agent is one file: OpenCode Markdown agents plus the prompts shared with Codex.
+  # Each agent is one file: OpenCode Markdown agents plus the shared prompts in ../agents/prompts.
   agentFiles = dir: suffix:
     lib.mapAttrs' (file: _: lib.nameValuePair (lib.removeSuffix suffix file) (dir + "/${file}"))
     (lib.filterAttrs (file: type: type == "regular" && lib.hasSuffix suffix file) (builtins.readDir dir));
@@ -24,23 +24,15 @@
       body = lib.concatStringsSep "\n" (lib.drop (end + 1) rest);
       readOnly = lib.any (i: builtins.elemAt header i == "  - action: edit" && builtins.elem "    effect: deny" (ruleFields i)) (lib.range 0 (end - 1));
     };
-  # Agents shared with Codex commit or review; Claude never lets them edit files.
-  fromToml = path: let
-    agent = builtins.fromTOML (builtins.readFile path);
-  in {
-    original = builtins.readFile path;
-    format = "toml";
-    inherit (agent) description;
-    body = agent.developer_instructions;
-    readOnly = true;
-  };
+  # Vendor-neutral prompts commit or review; Claude never lets them edit files.
+  fromPrompt = path: fromMarkdown path // {format = "prompt"; readOnly = true;};
   sources =
     lib.mapAttrs (_: fromMarkdown) (agentFiles ../opencode/agents ".md")
-    // lib.mapAttrs (_: fromToml) (agentFiles ../codex/agents ".toml");
+    // lib.mapAttrs (_: fromPrompt) (agentFiles ../agents/prompts ".md");
   adaptBody =
     lib.replaceStrings
-    ["$pr-review-style" "~/.codex/skills/pr-review-style/SKILL.md"]
-    ["/pr-review-style" "~/.claude/skills/pr-review-style/SKILL.md"];
+    ["@SKILL@" "@SKILLS_DIR@"]
+    ["/" "~/.claude/skills"];
   render = name: agent: ''
     ---
     name: ${builtins.toJSON name}

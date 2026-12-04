@@ -74,21 +74,17 @@ for (const entry of intent) {
   }
   config.$schema = entry.seed.$schema;
   Object.assign(config, entry.forceKeys ?? {});
-  // The platform owns only the provider IDs present in its seed.
+  // The platform owns only the provider IDs present in its seed. Models a
+  // user adds to an owned provider are retained; seeded models win.
   if (entry.seed.providers) {
-    config.providers = {...config.providers, ...entry.seed.providers};
+    const providers = {...config.providers};
+    for (const [id, provider] of Object.entries(entry.seed.providers)) {
+      const userModels = providers[id]?.models;
+      providers[id] = userModels && typeof userModels === "object" && !Array.isArray(userModels)
+        ? {...provider, models: {...userModels, ...provider.models}} : provider;
+    }
+    config.providers = providers;
   }
-   // Remove only the exact alias previously managed here; retain custom models
-   // and provider settings, including the legacy singular provider shape.
-   const openai = config.providers?.openai;
-   const alias = openai?.models?.["d3-auto"];
-   if (entry.legacyRouterAlias && alias && Object.keys(alias).length === 2 &&
-       alias.modelID === entry.legacyRouterAlias.modelID && alias.name === entry.legacyRouterAlias.name) {
-     delete openai.models["d3-auto"];
-     if (!Object.keys(openai.models).length) delete openai.models;
-     if (!Object.keys(openai).length) delete config.providers.openai;
-     if (!Object.keys(config.providers).length) delete config.providers;
-   }
   delete config.plugin;
   const removed = new Set(entry.removePlugins ?? []);
   const replacedPrefixes = entry.replacePluginPrefixes ?? [];

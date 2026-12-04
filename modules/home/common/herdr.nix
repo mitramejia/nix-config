@@ -152,7 +152,7 @@ in {
     hdl
     pkgs.jq
     autoTitle
-    # Herdr's Claude/Codex hook scripts invoke python3 at agent runtime.
+    # Herdr's Claude hook scripts invoke python3 at agent runtime.
     pkgs.python3
   ];
   home.sessionVariables.HERDR_NAV_PASSTHROUGH_RE = "^(lazygit)$";
@@ -166,14 +166,12 @@ in {
     run ${lib.getExe linkHerdrPlugin} ${lib.getExe herdrPackage} ${autoTitle}/share/herdr-auto-title
   '';
 
-  # Use upstream's idempotent mergers rather than owning these mutable files:
-  # they retain other Claude hooks and external Codex configuration.
-  home.activation.installHerdrAgentIntegrations = lib.hm.dag.entryAfter ["writeBoundary" "ensureMutableCodexConfig"] ''
+  # Use upstream's idempotent merger rather than owning this mutable file:
+  # it retains other Claude hooks.
+  home.activation.installHerdrAgentIntegrations = lib.hm.dag.entryAfter ["writeBoundary"] ''
     run mkdir -p "$HOME/.claude"
     run ${pkgs.coreutils}/bin/env PATH=${lib.makeBinPath [herdrPackage pkgs.coreutils pkgs.python3]}:$PATH \
       ${lib.getExe herdrPackage} integration install claude
-    run ${pkgs.coreutils}/bin/env PATH=${lib.makeBinPath [herdrPackage pkgs.coreutils pkgs.python3]}:$PATH \
-      ${lib.getExe herdrPackage} integration install codex
   '';
 
   programs.nixvim.extraConfigLuaPost = ''

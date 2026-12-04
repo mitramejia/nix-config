@@ -1,6 +1,6 @@
 {host, ...}: {
   imports = [
-    ./codex.nix
+    ./android.nix
     ./git.nix
     ./opencode.nix
     ./packages.nix

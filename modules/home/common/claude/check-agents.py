@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import re
 import sys
-import tomllib
 
 import yaml
 
@@ -27,13 +26,12 @@ for name, text in manifest["agents"].items():
     if read_only:
         assert meta["disallowedTools"] == ["Edit", "Write", "NotebookEdit"]
     original = manifest["sources"][name]
-    if original["format"] == "toml":
-        parsed = tomllib.loads(original["original"])
-        source = parsed["developer_instructions"]
-        assert read_only, name
+    _, header, source = original["original"].replace("\r\n", "\n").split("---\n", 2)
+    parsed = yaml.safe_load(header)
+    if original["format"] == "prompt":
+        # Shared prompts carry only a description; Claude keeps them read-only.
+        assert set(parsed) == {"description"} and read_only, name
     else:
-        _, header, source = original["original"].replace("\r\n", "\n").split("---\n", 2)
-        parsed = yaml.safe_load(header)
         # The Nix line scan must agree with the real YAML permissions.
         denies_edit = any(
             rule.get("action") == "edit" and rule.get("effect") == "deny"
@@ -41,16 +39,12 @@ for name, text in manifest["agents"].items():
         )
         assert read_only == denies_edit, name
     assert meta["description"] == parsed["description"], name
-    adapted = source.replace("$pr-review-style", "/pr-review-style").replace(
-        "~/.codex/skills/pr-review-style/SKILL.md",
-        "~/.claude/skills/pr-review-style/SKILL.md",
-    )
+    adapted = source.replace("@SKILL@", "/").replace("@SKILLS_DIR@", "~/.claude/skills")
     assert body == adapted, name
-    assert "openai/" not in frontmatter
+    assert "@SKILL" not in body, name
 reviewer = manifest["agents"]["pr-reviewer"]
 assert "/pr-review-style" in reviewer
 assert "~/.claude/skills/pr-review-style/SKILL.md" in reviewer
-assert "~/.codex/" not in reviewer
 skill_ids = manifest["skillIds"]
 flat_names = manifest["flatNames"]
 assert len(skill_ids) == len(set(flat_names))
@@ -58,7 +52,7 @@ assert flat_names == [skill_id.rsplit("/", 1)[-1] for skill_id in skill_ids]
 assert {"pr-review-style", "check-compiler-errors", "expo-upgrade"} <= set(flat_names)
 assert any(skill_id.startswith("e2e/") for skill_id in skill_ids)
 bundles = manifest["skillBundles"]
-assert bundles["codex"] == bundles["opencode"] == manifest["originalBundle"]
+assert bundles["opencode"] == manifest["originalBundle"]
 claude_bundle = Path(bundles["claude"])
 assert {entry.name for entry in claude_bundle.iterdir()} == set(flat_names)
 for skill_id, flat_name in zip(skill_ids, flat_names):

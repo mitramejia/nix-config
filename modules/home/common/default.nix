@@ -3,7 +3,6 @@
     ./agent-skills.nix
     ./bat.nix
     ./claude.nix
-    ./codex
     ./decision-model-server.nix
     ./direnv.nix
     ./eza.nix

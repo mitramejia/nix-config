@@ -23,13 +23,12 @@ class Integration(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.home = Path(self.directory.name).resolve()
-        self.codex = self.home / "custom-codex"
-        self.claude = self.home / ".claude"
+        self.claude = self.home / "custom-claude"
         self.opencode = self.home / "config/opencode"
 
     def run_reconciler(self):
         module.reconcile(
-            self.home, self.codex, self.claude, self.opencode, executable, content
+            self.home, self.claude, self.opencode, executable, content
         )
 
     def put(self, path, text):
@@ -48,12 +47,11 @@ class Integration(unittest.TestCase):
         before = self.snapshot()
         self.run_reconciler()
         self.assertEqual(before, self.snapshot())
-        self.assertFalse((self.home / ".codex").exists())
+        self.assertFalse((self.home / ".claude").exists())
         self.assertIn("1.2.1", subprocess.check_output(
             [executable, "--version"], text=True
         ))
         env = {**os.environ, "HOME": str(self.home),
-               "CODEX_HOME": str(self.codex),
                "CLAUDE_CONFIG_DIR": str(self.claude),
                "XDG_CONFIG_HOME": str(self.home / "config"),
                "XDG_DATA_HOME": str(self.home / "data")}
@@ -63,44 +61,25 @@ class Integration(unittest.TestCase):
         )
         self.assertIn(result.returncode, (0, 3))
         self.assertEqual(result.stdout.strip(), "rtk git status")
-        for agent, path in (
-            ("claude", self.claude / "settings.json"),
-            ("codex", self.codex / "hooks.json"),
-        ):
-            handler = json.loads(path.read_text())["hooks"]["PreToolUse"][0]
-            self.assertEqual(handler["matcher"], "Bash")
-            command = handler["hooks"][0]["command"]
-            self.assertIn(executable, command)
-            payload = {
-                "hook_event_name": "PreToolUse",
-                "tool_name": "Bash",
-                "tool_input": {"command": "git status"},
-                "cwd": str(self.home),
-                "session_id": "fixture",
-                "permission_mode": "default",
-            }
-            result = subprocess.run(
-                command, shell=True, input=json.dumps(payload), env=env,
-                text=True, capture_output=True, check=True, cwd=self.home,
-            )
-            output = json.loads(result.stdout)["hookSpecificOutput"]
-            self.assertEqual(output["hookEventName"], "PreToolUse")
-            self.assertEqual(output["updatedInput"]["command"], "rtk git status")
-            if agent == "codex":
-                self.assertEqual(output["permissionDecision"], "allow")
-                for mode in ("bypassPermissions", "future-unknown-mode"):
-                    payload["permission_mode"] = mode
-                    result = subprocess.run(
-                        command, shell=True, input=json.dumps(payload), env=env,
-                        text=True, capture_output=True, check=True, cwd=self.home,
-                    )
-                    if mode == "future-unknown-mode":
-                        self.assertEqual(result.stdout, "")
-                    else:
-                        self.assertEqual(
-                            json.loads(result.stdout)["hookSpecificOutput"]["updatedInput"]["command"],
-                            "rtk git status",
-                        )
+        handler = json.loads((self.claude / "settings.json").read_text())["hooks"]["PreToolUse"][0]
+        self.assertEqual(handler["matcher"], "Bash")
+        command = handler["hooks"][0]["command"]
+        self.assertIn(executable, command)
+        payload = {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git status"},
+            "cwd": str(self.home),
+            "session_id": "fixture",
+            "permission_mode": "default",
+        }
+        result = subprocess.run(
+            command, shell=True, input=json.dumps(payload), env=env,
+            text=True, capture_output=True, check=True, cwd=self.home,
+        )
+        output = json.loads(result.stdout)["hookSpecificOutput"]
+        self.assertEqual(output["hookEventName"], "PreToolUse")
+        self.assertEqual(output["updatedInput"]["command"], "rtk git status")
 
     def test_existing_hooks_settings_instructions_and_migration(self):
         keep = {"type": "command", "command": "custom-policy"}
@@ -120,19 +99,9 @@ class Integration(unittest.TestCase):
                 ],
             },
         }))
-        self.put(self.codex / "hooks.json", json.dumps({
-            "description": "keep",
-            "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
-                {"type": "command",
-                 "command": "/nix/store/old-rtk/bin/rtk hook codex"}, keep,
-            ]}]},
-        }))
-        self.put(self.codex / "config.toml",
-                 'approval_policy = "never"\nsandbox_mode = "danger-full-access"\n')
-        self.put(self.codex / "AGENTS.md", "# Keep\n\nPR reviewer routing\n@RTK.md\n")
+        self.put(self.claude / "CLAUDE.md", "# Keep\n\nPR reviewer routing\n@RTK.md\n")
         self.put(self.opencode / "AGENTS.md",
                  "# CodeGraph\n\n## RTK\n\n" + module.LEGACY_RULE + "\n")
-        config_before = (self.codex / "config.toml").read_bytes()
         self.run_reconciler()
         root = json.loads((self.claude / "settings.json").read_text())
         self.assertEqual(root["permissions"], {"deny": ["Bash(rm:*)"]})
@@ -143,9 +112,8 @@ class Integration(unittest.TestCase):
             {"matcher": "Read", "hooks": [keep]},
         ])
         self.assertEqual(len(root["hooks"]["PreToolUse"]), 3)
-        self.assertEqual(config_before, (self.codex / "config.toml").read_bytes())
-        self.assertIn("PR reviewer routing", (self.codex / "AGENTS.md").read_text())
-        self.assertNotIn("@RTK.md", (self.codex / "AGENTS.md").read_text())
+        self.assertIn("PR reviewer routing", (self.claude / "CLAUDE.md").read_text())
+        self.assertNotIn("@RTK.md", (self.claude / "CLAUDE.md").read_text())
         self.assertIn("# CodeGraph", (self.opencode / "AGENTS.md").read_text())
         self.assertEqual((self.opencode / "AGENTS.md").read_text().count("## RTK"), 1)
         before = self.snapshot()
@@ -176,8 +144,7 @@ class Integration(unittest.TestCase):
     def test_malformed_files_are_unchanged(self):
         files = {
             self.claude / "settings.json": "{bad json",
-            self.codex / "hooks.json": '{"hooks":{"PreToolUse":{}}}',
-            self.codex / "AGENTS.md": module.START + "\nuser text",
+            self.claude / "CLAUDE.md": module.START + "\nuser text",
         }
         for path, text in files.items():
             self.put(path, text)
@@ -203,17 +170,16 @@ class Integration(unittest.TestCase):
         outside = self.home / "outside"
         self.put(outside / "settings.json", '{"keep":true}')
         self.claude.symlink_to(outside, target_is_directory=True)
-        self.codex.mkdir()
-        (self.codex / "AGENTS.md").symlink_to(self.home / "missing")
-        (self.codex / "hooks.json").symlink_to(outside / "settings.json")
+        self.opencode.mkdir(parents=True)
+        (self.opencode / "AGENTS.md").symlink_to(self.home / "missing")
         self.run_reconciler()
         self.assertEqual((outside / "settings.json").read_text(), '{"keep":true}')
         self.assertFalse((outside / "CLAUDE.md").exists())
-        self.assertTrue((self.codex / "AGENTS.md").is_symlink())
+        self.assertTrue((self.opencode / "AGENTS.md").is_symlink())
         self.assertFalse((self.home / "missing").exists())
 
     def test_instruction_update_preserves_surrounding_text_and_mode(self):
-        path = self.codex / "AGENTS.md"
+        path = self.opencode / "AGENTS.md"
         self.put(path, f"before\n\n{module.START}\nold\n{module.END}\n\nafter\n")
         path.chmod(0o640)
         self.run_reconciler()

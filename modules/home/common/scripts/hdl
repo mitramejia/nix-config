@@ -5,7 +5,7 @@ set -euo pipefail
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   echo "Usage: hdl [agent] [second_agent]"
-  echo "Defaults to codex on the right and \$EDITOR on the left."
+  echo "Defaults to OpenCode (oc) on the right and \$EDITOR on the left."
   exit 0
 fi
 
@@ -21,7 +21,7 @@ fi
 
 current_dir="$PWD"
 editor_command="${EDITOR:-nvim} ."
-agent_command="${1:-codex}"
+agent_command="${1:-oc}"
 second_agent_command="${2:-}"
 editor_pane="${HERDR_PANE_ID:?hdl: HERDR_PANE_ID is not set}"
 tab_id="${HERDR_TAB_ID:?hdl: HERDR_TAB_ID is not set}"

@@ -10,7 +10,6 @@
   "discord"
   "obsidian"
   "google-chrome"
-  "chatgpt"
   "claude"
   "opencode-desktop"
   "reader"

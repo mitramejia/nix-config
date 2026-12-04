@@ -6,7 +6,7 @@
   unstablePkgs,
   ...
 }: let
-  prReviewer = builtins.fromTOML (builtins.readFile ./codex/agents/pr-reviewer.toml);
+  prReviewer = (import ./claude/agents.nix {inherit lib;}).sources.pr-reviewer;
   prReviewerAgent = pkgs.writeText "opencode-pr-reviewer.md" ''
     ---
     description: ${builtins.toJSON prReviewer.description}
@@ -21,9 +21,9 @@
     ---
 
     ${builtins.replaceStrings
-      ["$pr-review-style" "~/.codex/skills/pr-review-style/SKILL.md"]
-      ["pr-review-style" "~/.config/opencode/skills/pr-review-style/SKILL.md"]
-      prReviewer.developer_instructions}
+      ["@SKILL@" "@SKILLS_DIR@"]
+      ["" "~/.config/opencode/skills"]
+      prReviewer.body}
   '';
   upstreamPackage = unstablePkgs.opencode;
   routerFiles = import ./opencode/model-router/files.nix;
@@ -35,8 +35,9 @@
         set -- --auto
       fi
 
-      # ChatGPT OAuth requires streaming. Use a dedicated proxy so the
-      # buffering override only applies to OpenCode.
+      # Headroom buffers streamed responses for clients that offer
+      # headroom_retrieve, as OpenCode does. Keep streaming on a dedicated
+      # proxy so the override only applies to OpenCode.
       export HEADROOM_NO_CCR_RESPONSE_HANDLING=1
       exec headroom wrap opencode --port 18788 -- "$@"
     '';
@@ -51,7 +52,18 @@
   });
   localPluginsCheck = import ./opencode/local-plugins-check.nix {inherit pkgs unstablePkgs config upstreamPackage;};
   json = pkgs.formats.json {};
+  mcp = import ./mcp-servers.nix;
   mcpServers = (import ./opencode-mcp-servers.nix {inherit lib;}).opencode;
+  mcpCatalogAdaptersCheck = assert lib.assertMsg (mcpServers.figma.type == "remote" && mcpServers.figma.url == mcp.catalog.figma.url) "MCP adapters must render representative remote servers.";
+  assert lib.assertMsg (mcpServers.aws
+    == {
+      type = "remote";
+      url = "https://aws-mcp.us-east-2.api.aws/mcp?oauth=initialize";
+      enabled = true;
+    }) "AWS MCP must use the OAuth endpoint without configured credentials.";
+  assert lib.assertMsg (mcpServers.github.oauth == false && mcpServers.github.headers.Authorization == "Bearer {env:GITHUB_PAT_TOKEN}" && mcpServers.context7.headers.CONTEXT7_API_KEY == "{env:CONTEXT7_API_KEY}") "MCP adapters must retain GitHub and Context7 authentication.";
+  assert lib.assertMsg (builtins.all (servers: !(servers ? statsig) && !(servers ? sequential-thinking)) [mcp.catalog mcpServers]) "Removed MCP servers must remain absent from the catalog and adapters.";
+    pkgs.runCommand "mcp-catalog-adapters" {} "mkdir -p $out";
   tuiPlugins = [
     "vimcode@git+https://github.com/oribarilan/vimcode.git#${inputs.vimcode.tag}"
     "${config.xdg.configHome}/opencode/model-router-tui"
@@ -61,10 +73,6 @@
     mode = "system";
   };
   platform = config.private.openCodeMutableConfigPlatform;
-  legacyRouterAlias = {
-    modelID = "gpt-6.1-terra";
-    name = "D3 Auto";
-  };
   openCodeSeed =
     {
       "$schema" = "https://opencode.ai/config.json";
@@ -83,9 +91,8 @@
       plugins = platform.opencode.plugins;
       # Reconcile shared defaults for existing configs as well as new seeds.
       forceKeys = {inherit (openCodeSeed) default_agent model;};
-      removeMcpServers = ["statsig" "openaiDeveloperDocs" "sequential-thinking"];
+      removeMcpServers = ["statsig" "sequential-thinking"];
       seed = openCodeSeed;
-      inherit legacyRouterAlias;
     }
     {
       name = "cli.json";
@@ -130,6 +137,13 @@
       ]
       (builtins.readFile ./opencode/mutable-config.test.sh));
 in {
+  options.private.mcpCatalogAdaptersCheck = lib.mkOption {
+    type = lib.types.package;
+    internal = true;
+    readOnly = true;
+    description = "Focused MCP catalog and adapter check.";
+  };
+
   options.private.openCodeMcpServers = lib.mkOption {
     type = lib.types.attrs;
     internal = true;
@@ -248,5 +262,6 @@ in {
     private.openCodeMutableConfigCheck = mutableConfigCheck;
     private.openCodeMutableConfigIntent = mutableConfigIntent;
     private.openCodeMcpServers = mcpServers;
+    private.mcpCatalogAdaptersCheck = mcpCatalogAdaptersCheck;
   };
 }

@@ -310,14 +310,15 @@ nix build --no-link --no-update-lock-file .#darwinConfigurations.macos.system
 After host activation, start the coordinating agent with `claude --agent planner`.
 `/agents` lists the user-scoped definitions under `~/.claude/agents`: `planner`,
 `worker`, `scout`, `triage`, `pr-reviewer`, `mobile-reviewer` and `commit-staged`.
-Their prompts are generated from the existing OpenCode Markdown and Codex TOML
-sources, not maintained as separate copies.
+Their prompts are generated from the existing OpenCode Markdown agents and the
+shared prompts in `modules/home/common/agents/prompts`, not maintained as
+separate copies.
 
 All agents inherit Claude's model and ordinary permission approvals. Only
 `worker` retains file-editing tools; read-only roles can request shell checks,
 and reviewers can publish when authorized. Use `planner` to coordinate work.
 
-Claude receives the same selected skills as Codex and OpenCode. Claude Code
+Claude receives the same selected skills as OpenCode. Claude Code
 2.1.310 ignores nested skill directories, so deployment uses flat basenames,
 such as `/check-compiler-errors` and `/expo-upgrade`. Source IDs and other targets
 are unchanged; basename collisions fail evaluation. The reviewer explicitly

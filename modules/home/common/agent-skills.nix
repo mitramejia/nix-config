@@ -149,7 +149,6 @@ in {
       ];
 
       targets = {
-        codex.enable = true;
         opencode.enable = true;
         claude.enable = true;
       };

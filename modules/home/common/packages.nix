@@ -71,6 +71,7 @@ in {
       jdk17
       jq
       glab
+      nodejs
       # Follow recent Multica CLI releases from unstable.
       unstablePkgs.multica-cli
       uv

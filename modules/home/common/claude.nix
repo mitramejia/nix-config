@@ -46,7 +46,6 @@
     inherit flatNames;
     skillBundles = {
       claude = toString cfg.targetBundlePaths.claude;
-      codex = toString cfg.targetBundlePaths.codex;
       opencode = toString cfg.targetBundlePaths.opencode;
     };
     originalBundle = toString originalBundle;

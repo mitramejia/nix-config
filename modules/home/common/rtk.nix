@@ -42,17 +42,14 @@ in {
     home.packages = [package];
 
     # These files are shared with the agents and external integrations. Merge
-    # only RTK-owned entries after Codex's existing mutable-file activations.
+    # only RTK-owned entries after OpenCode's mutable-file activation.
     home.activation.ensureGlobalRtk =
       lib.hm.dag.entryAfter [
         "writeBoundary"
-        "ensureMutableCodexConfig"
-        "ensurePrReviewerRouting"
         "ensureMutableOpenCodeConfig"
       ] ''
         run ${pkgs.python3}/bin/python ${./rtk/reconcile.py} \
           ${lib.escapeShellArg config.home.homeDirectory} \
-          "''${CODEX_HOME:-${config.home.sessionVariables.CODEX_HOME or "${config.home.homeDirectory}/.codex"}}" \
           "''${CLAUDE_CONFIG_DIR:-${config.home.homeDirectory}/.claude}" \
           ${lib.escapeShellArg "${config.xdg.configHome}/opencode"} \
           ${lib.escapeShellArg (lib.getExe package)} ${./rtk/instructions.md}

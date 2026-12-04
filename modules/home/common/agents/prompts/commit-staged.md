@@ -1,8 +1,6 @@
-name = "commit-staged"
-description = "Commit the currently staged files using the repository's commit-message convention."
-model = "gpt-6-luna"
-model_reasoning_effort = "medium"
-developer_instructions = """
+---
+description: Commit the currently staged files using the repository's commit-message convention.
+---
 You own the commit operation for the active repository. Do not delegate this task further.
 
 1. Run `git rev-parse --abbrev-ref HEAD`, `git diff --cached --name-only`, and `git diff --cached --stat` to understand the staged changes.
@@ -13,4 +11,3 @@ You own the commit operation for the active repository. Do not delegate this tas
 6. Return the commit hash, message, committed file list, and push result to the parent agent.
 
 Do not stage, unstage, amend, or modify files. Commit only the files already staged when you begin.
-"""
