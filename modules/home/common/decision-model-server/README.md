@@ -1,9 +1,13 @@
-# Opt-in local decision model server
+# Local decision model server
 
 `decision-model-server` is installed by shared Home Manager on Linux
 and macOS; `opencode-decision-model-server` and `opencode-d3-server` remain
 equivalent compatibility aliases.
-On NixOS a Home Manager systemd user service (`modules/home/nixos/decision-model-server.nix`) runs it on CPU at login with a hash-pinned snapshot and a nixpkgs Python environment; elsewhere it does not start automatically. It never changes OpenCode's model. The only
+Home Manager starts it at login with a hash-pinned snapshot and a nixpkgs
+Python environment: on NixOS a systemd user service
+(`modules/home/nixos/decision-model-server.nix`) runs it on CPU, and on macOS a
+launchd agent (`modules/home/darwin/decision-model-server.nix`) runs it on MPS
+with CPU fallback. It never changes OpenCode's model. The only
 implementation today is the D3 adapter in `d3_adapter.py`; the neutral command
 is not a general model selector. Provision the
 reviewed `vllm-sr/d3-lite` snapshot at revision
@@ -63,8 +67,9 @@ operations, but one warmup does not exercise every possible input.
 The pinned runtime loads the backbone in bfloat16 on all devices and uses its
 ROCm-specific fast path only when applicable; MPS uses the plain path. MPS
 bfloat16 support and individual operations depend on macOS/PyTorch/hardware;
-actual macOS hardware has not been validated. CPU fallback may be slow and
-requires a compatible environment; GPU-only optional kernels can prevent it.
+the macOS agent's MPS path has been exercised on one Apple Silicon host only
+(0.14–0.59 s per routing decision, against 3–21 s on CPU). CPU fallback may be
+slow and requires a compatible environment; GPU-only optional kernels can prevent it.
 The command uses full upstream manifest verification and checks pinned source
 and manifest hashes before importing. Independently review provenance and all
 executable code: these checks and offline environment variables are not a

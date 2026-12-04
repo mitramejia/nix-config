@@ -37,8 +37,8 @@ expired login or outage marks it down but has no other provider to fail over
 to; the failover mechanism is provider-neutral and takes effect once a second
 provider is added. Port, classifier identity and
 request limits are in `model-router/config.ts`; the port must match the server.
-On NixOS the classifier runs as a user service; elsewhere start it with
-`decision-model-server` (see
+The classifier starts at login, as a systemd user service on NixOS and a launchd
+agent on macOS; elsewhere start it with `decision-model-server` (see
 [`decision-model-server/README.md`](../decision-model-server/README.md)). The
 5-second deadline leaves room for warmed GPU decisions, measured at 1.72–1.74
 seconds on an RX 9070. Routing, failover and notice policies, and how to add a
