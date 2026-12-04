@@ -2,7 +2,6 @@
   imports = [
     ./hyprland
     ./clipboard.nix
-    ./terminal-shortcuts.nix
     ./neovim.nix
     ./neomutt.nix
     ./android.nix

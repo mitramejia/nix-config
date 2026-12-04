@@ -6,26 +6,18 @@
 }: let
   lua = lib.generators.mkLuaInline;
   modKey = key: lua ''mod .. " + ${key}"'';
-  terminalClasses = [
-    "com.mitchellh.ghostty"
-    "kitty"
-    "kitty-dropterm"
-  ];
-  forwardShortcut = key:
+  # Omarchy-style universal clipboard: Ctrl+Insert / Shift+Insert work in GUI
+  # apps and terminals alike, so no per-app class detection is needed.
+  sendShortcut = mods: key:
     lua ''
       function()
-        local window = hl.get_active_window()
-        local modifiers = "CTRL"
-        if window ~= nil and (${lib.concatMapStringsSep " or " (class: "tostring(window.class) == ${builtins.toJSON class}") terminalClasses}) then
-          modifiers = "SUPER"
-        end
-        hl.dispatch(hl.dsp.send_shortcut({ mods = modifiers, key = ${builtins.toJSON key} }))
+        hl.dispatch(hl.dsp.send_shortcut({ mods = ${builtins.toJSON mods}, key = ${builtins.toJSON key} }))
       end
     '';
   clipboardPaste = pkgs.writeShellScriptBin "clipboard-paste" ''
     # This runs after Noctalia's external picker returns, so paste through
     # Hyprland's Lua IPC entry point.
-    ${config.wayland.windowManager.hyprland.package}/bin/hyprctl eval 'hl.dispatch(hl.dsp.send_shortcut({ mods = "CTRL", key = "V" }))'
+    ${config.wayland.windowManager.hyprland.package}/bin/hyprctl eval 'hl.dispatch(hl.dsp.send_shortcut({ mods = "SHIFT", key = "Insert" }))'
   '';
 
   mkCliphistWatcher = type: description: {
@@ -53,19 +45,19 @@ in {
     {
       _args = [
         (modKey "C")
-        (forwardShortcut "C")
+        (sendShortcut "CTRL" "Insert")
       ];
     }
     {
       _args = [
         (modKey "V")
-        (forwardShortcut "V")
+        (sendShortcut "SHIFT" "Insert")
       ];
     }
     {
       _args = [
         (modKey "X")
-        (forwardShortcut "X")
+        (sendShortcut "CTRL" "X")
       ];
     }
   ];
