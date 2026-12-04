@@ -7,6 +7,7 @@
   inherit (import ../variables.nix) keyboardLayout;
 in {
   imports = [
+    ../fonts.nix
     ./packages.nix
     ./user.nix
     ./stylix.nix
@@ -39,13 +40,6 @@ in {
     enable = true;
     settings.default = ["com.mitchellh.ghostty.desktop"];
   };
-  fonts.packages = with pkgs; [
-    inter
-    noto-fonts-color-emoji
-    noto-fonts-cjk-sans
-    font-awesome
-    material-icons
-  ];
 
   services = {
     xserver = {

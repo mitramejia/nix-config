@@ -46,7 +46,6 @@
     imagemagick
     jpegoptim
     pngquant
-    font-awesome
     unrar
     unzip
     zip

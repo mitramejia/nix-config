@@ -4,6 +4,7 @@
   ...
 }: {
   imports = [
+    ../fonts.nix
     ./dock
     ./home-manager.nix
     ./homebrew.nix
