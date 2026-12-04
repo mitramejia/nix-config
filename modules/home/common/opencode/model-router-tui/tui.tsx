@@ -2,6 +2,7 @@ import { Plugin } from "@opencode/plugin/tui"
 import { routerConfig } from "../model-router/config"
 import { initialHealth, probe, shouldPoll, step } from "./health"
 import { routedModel } from "./model"
+import { showRouterNotices } from "./notices"
 
 const intervalMs = 20_000
 
@@ -28,6 +29,7 @@ export default Plugin.define({
     }
     const timer = shouldPoll() ? setInterval(poll, intervalMs) : undefined
     if (timer) void poll()
+    const stopNotices = showRouterNotices(ctx)
     const slot = ctx.ui.slot({
       append: "sidebar.content",
       render: ({ sessionID }) => (
@@ -37,6 +39,7 @@ export default Plugin.define({
     return () => {
       stopped = true
       clearInterval(timer)
+      stopNotices()
       if (typeof slot === "function") slot()
     }
   },

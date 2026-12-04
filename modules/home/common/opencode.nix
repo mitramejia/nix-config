@@ -26,6 +26,7 @@
       prReviewer.developer_instructions}
   '';
   upstreamPackage = unstablePkgs.opencode;
+  routerFiles = import ./opencode/model-router/files.nix;
   launcher = pkgs.writeShellApplication {
     name = "oc";
     runtimeInputs = [opencodePackage];
@@ -228,17 +229,13 @@ in {
           # Keep the entrypoint and its relative imports in one store tree:
           # Bun resolves imports from the symlink's real path.
           "plugins/model-router.ts" = "${./opencode}/plugins/model-router.ts";
-          "model-router/config.ts" = "${./opencode}/model-router/config.ts";
-          "model-router/index.ts" = "${./opencode}/model-router/index.ts";
-          "model-router/plugin.ts" = "${./opencode}/model-router/plugin.ts";
-          "model-router/policy.ts" = "${./opencode}/model-router/policy.ts";
-          "model-router/routing.ts" = "${./opencode}/model-router/routing.ts";
-          "model-router/transport.ts" = "${./opencode}/model-router/transport.ts";
           "model-router-tui/tui.tsx" = "${./opencode}/model-router-tui/tui.tsx";
           "model-router-tui/model.ts" = "${./opencode}/model-router-tui/model.ts";
           "model-router-tui/health.ts" = "${./opencode}/model-router-tui/health.ts";
+          "model-router-tui/notices.ts" = "${./opencode}/model-router-tui/notices.ts";
           "plugins/herdr-agent-state/tui.ts" = ./opencode/plugins/herdr-agent-state/tui.ts;
-        });
+        }
+        // lib.listToAttrs (map (file: lib.nameValuePair "model-router/${file}" "${./opencode}/model-router/${file}") routerFiles));
 
     # OpenCode rewrites both files at runtime: Headroom edits opencode.json, and
     # the vim mode toggle persists to V2 cli.json. This reconciler is their sole

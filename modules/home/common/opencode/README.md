@@ -21,50 +21,28 @@ previous Nix-store links are replaced with mutable files, retaining their data.
 
 ## Model router
 
-The shared global default is `claude-agent/auto` (Claude Auto), reconciled for existing
-mutable configs as well as new ones; activation replaces any global model value.
-Project and session model selections can override it. The alias is available
-only when Claude Agent is connected and has an eligible model; otherwise OpenCode falls back to another
-available text model.
-An independently selectable `openai/auto` (Codex Auto) is added when OpenAI is
-active and has an eligible model. `claude-agent/auto` uses the Claude Agent
-subscription; `anthropic` uses separate API credentials and is not routed.
-Selecting either alias does not switch providers or inspect subscription quota.
-Claude Auto remains the global default.
-The server plugin sends the admitted user message text to the
-fixed `127.0.0.1:18791/v1/systemone` D3 classifier and caches its selection for
-that session's turn. It selects the newest standard release in each of Terra,
-Sol, Luna and Astra and their supported reasoning efforts. An explicitly selected supported effort
-takes precedence. Missing text, invalid model responses, errors and the bounded
-5-second deadline fall back to the alias backing model (Terra, otherwise Sol,
-Luna, then Astra); a failed effort selection keeps the model
-without a selected effort. The supplied server launcher prewarms the classifier;
-measured warmed
-RX 9070 GPU decisions took 1.72–1.74 seconds with unoptimized kernels, so the
-former 1.5-second deadline discarded successful GPU decisions. Prompt text is
-sent to that local service; no credentials are read or sent by the plugin.
-Loopback HTTP is plaintext: the
-D3 service is an external process, not started or managed by this configuration.
-The optional shared `decision-model-server` command starts the current
-D3 implementation manually (`opencode-d3-server` remains an alias); see
-[`decision-model-server/README.md`](../decision-model-server/README.md) for offline setup and GPU selection.
-The router's classifier identity, port, and request limits are configured in
-`model-router/config.ts`; its port must match the server. It does not send the
-optional `DECISION_API_KEY`. Invalid responses, errors, and timeouts fall back
-to the router's existing policy.
+The shared global default is `claude-agent/auto` (Claude Auto), reconciled for
+existing mutable configs as well as new ones; activation replaces any global
+model value. Project and session selections can override it. The alias exists
+only while Claude Agent is connected with an eligible model; otherwise OpenCode
+falls back to another available text model. `openai/auto` (Codex Auto) is added
+when OpenAI is active with an eligible model. `anthropic` uses separate API
+credentials and is not routed. An existing native `auto` is left untouched and
+disables routing for that provider. The alias lives in the active model
+inventory, not provider configuration; the reconciler removes only its exact
+old managed alias.
 
-Routing applies only to primary requests explicitly using this alias, not
-other models or auxiliary requests. A child session with an explicitly pinned
-model bypasses it; a child that itself selects/inherits the alias can route
-independently from its own prompt. This is not a guarantee that every child
-inherits the parent selection. The alias is added to the active model inventory,
-not provider configuration; the reconciler removes only its exact old managed alias.
-If `openai/auto` already exists, it is left untouched and model routing is disabled.
-The same ownership rule applies independently to `claude-agent/auto`. Its
-classifier fallback is Sonnet, otherwise Opus, Haiku, then Fable. Moving family
-aliases are preferred; otherwise the newest standard release is used, including
-`[1m]` releases. Dated snapshots and fast variants are excluded. Only catalog
-variants with an effort setting are routed as efforts.
+The router classifies a session's first prompt through the local D3 classifier
+at `127.0.0.1:18791/v1/systemone` (plaintext loopback; no credentials or
+`DECISION_API_KEY` are sent), and fails a session over to the other provider
+when its login expires or it is unavailable. Port, classifier identity and
+request limits are in `model-router/config.ts`; the port must match the server.
+On NixOS the classifier runs as a user service; elsewhere start it with
+`decision-model-server` (see
+[`decision-model-server/README.md`](../decision-model-server/README.md)). The
+5-second deadline leaves room for warmed GPU decisions, measured at 1.72–1.74
+seconds on an RX 9070. Routing, failover and notice policies are documented in
+[model-router/README.md](model-router/README.md).
 
 ## Shared unstable package
 

@@ -1,4 +1,5 @@
-// Domain policy: no OpenCode, transport, or runtime dependencies.
+import type { ProviderID } from "./provider"
+
 export type Candidate = Readonly<{
   id: string
   name: string
@@ -19,10 +20,31 @@ export type CatalogModel = Readonly<{
   variants: readonly Readonly<{ id: string; settings?: Readonly<Record<string, unknown>> }>[]
 }>
 
-export type Decision = Readonly<{ model: string; effort?: string }> | undefined
+const families: Readonly<Record<ProviderID, readonly string[]>> = {
+  openai: ["terra", "sol", "luna", "astra"],
+  "claude-agent": ["opus", "sonnet", "haiku", "fable"],
+}
 
-export function candidates(models: readonly CatalogModel[], includeOlder = false, provider: "openai" | "claude-agent" = "openai"): Candidate[] {
-  const families = provider === "openai" ? ["terra", "sol", "luna", "astra"] : ["opus", "sonnet", "haiku", "fable"]
+type Release = { family: string; version: number[] }
+
+function release(provider: ProviderID, id: string): Release | undefined {
+  if (provider === "openai") {
+    const match = /^gpt-(\d+(?:\.\d+)*)-(terra|sol|luna|astra)$/.exec(id)
+    return match ? { family: match[2], version: match[1].split(".").map(Number) } : undefined
+  }
+  // Claude Agent exposes moving family aliases and some versioned releases.
+  const match = /^(?:(opus|sonnet|haiku|fable)|claude-(opus|sonnet|haiku|fable)-(\d+(?:-\d+)*)(?:\[1m\])?)$/.exec(id)
+  if (!match) return undefined
+  if (match[1]) return { family: match[1], version: [Number.MAX_SAFE_INTEGER] }
+  const version = match[3].split("-").map(Number)
+  // Dated snapshots are not standard releases.
+  if (version.length > 2 || version.some((part) => part >= 100)) return undefined
+  return { family: match[2], version }
+}
+
+export const familyOf = (provider: ProviderID, id: string): string | undefined => release(provider, id)?.family
+
+export function candidates(models: readonly CatalogModel[], includeOlder = false, provider: ProviderID = "openai"): Candidate[] {
   const latest = new Map<string, { candidate: Candidate; version: number[] }>()
   const eligible: Candidate[] = []
   for (const model of models
@@ -31,16 +53,9 @@ export function candidates(models: readonly CatalogModel[], includeOlder = false
       (model.type === undefined || model.type === "chat") &&
       (model.status === undefined || model.status === "active") && model.capabilities.tools &&
       model.capabilities.input.includes("text") && model.capabilities.output.includes("text"))) {
-    // Claude Agent exposes moving family aliases and some versioned releases.
-    const match = provider === "openai"
-      ? /^gpt-(\d+(?:\.\d+)*)-(terra|sol|luna|astra)$/.exec(model.id)
-      : /^(?:(opus|sonnet|haiku|fable)|claude-(opus|sonnet|haiku|fable)-(\d+(?:-\d+)*)(?:\[1m\])?)$/.exec(model.id)
-    if (!match) continue
-    const family = provider === "openai" ? match[2] : match[1] || match[2]
-    const version = provider === "openai" ? match[1].split(".").map(Number)
-      : match[1] ? [Number.MAX_SAFE_INTEGER] : match[3].split("-").map(Number)
-    // Dated snapshots are not standard releases.
-    if (provider === "claude-agent" && !match[1] && (version.length > 2 || version.some((part) => part >= 100))) continue
+    const parsed = release(provider, model.id)
+    if (!parsed) continue
+    const { family, version } = parsed
     const candidate: Candidate = {
       id: model.id, name: model.name,
       cost: model.cost?.find((item) => item.tier === undefined && Number.isFinite(item.input) && Number.isFinite(item.output) && item.input >= 0 && item.output >= 0),
@@ -57,18 +72,8 @@ export function candidates(models: readonly CatalogModel[], includeOlder = false
     }
   }
   if (includeOlder) return eligible
-  return families.flatMap((family) => {
+  return families[provider].flatMap((family) => {
     const candidate = latest.get(family)?.candidate
     return candidate ? [candidate] : []
   })
-}
-
-export function decision(candidate: Candidate | undefined, selectedEffort: string | undefined, explicitEffort?: string): Decision {
-  if (!candidate) return undefined
-  const effort = explicitEffort && candidate.efforts.includes(explicitEffort)
-    ? explicitEffort
-    : !explicitEffort && selectedEffort && candidate.efforts.includes(selectedEffort)
-      ? selectedEffort
-      : undefined
-  return { model: candidate.id, ...(effort ? { effort } : {}) }
 }

@@ -14,6 +14,10 @@
   linuxValidationPkgs = validationPkgs.${hosts.nixos.system};
   openCodePackage = nixosHome.programs.opencode.package;
   openCodeFixtures = ../modules/home/common/opencode;
+  # `destination=source` pairs for every installed router file, so the fixture can run the managed symlinks.
+  managedRouterSources = nixpkgs.lib.concatMapStringsSep " " (destination:
+    nixpkgs.lib.escapeShellArg "${destination}=${nixosHome.xdg.configFile."opencode/${destination}".source}")
+  (["plugins/model-router.ts"] ++ map (file: "model-router/${file}") (import (openCodeFixtures + "/model-router/files.nix")));
   openCodeE2ERunner = linuxValidationPkgs.writeShellApplication {
     name = "opencode-auto-e2e-runner";
     runtimeInputs = [linuxValidationPkgs.git];
@@ -21,15 +25,30 @@
       export MODEL_ROUTER_ACCEPTANCE=1
       exec ${linuxValidationPkgs.nodejs}/bin/node ${openCodeFixtures}/model-router/acceptance.mjs \
         ${openCodePackage}/bin/opencode \
-        ${nixosHome.xdg.configFile."opencode/plugins/model-router.ts".source} \
-        ${nixosHome.xdg.configFile."opencode/model-router/config.ts".source} \
-        ${nixosHome.xdg.configFile."opencode/model-router/index.ts".source} \
-        ${nixosHome.xdg.configFile."opencode/model-router/plugin.ts".source} \
-        ${nixosHome.xdg.configFile."opencode/model-router/policy.ts".source} \
-        ${nixosHome.xdg.configFile."opencode/model-router/routing.ts".source} \
-        ${nixosHome.xdg.configFile."opencode/model-router/transport.ts".source}
+        ${managedRouterSources}
     '';
   };
+  # Runs the bun tests of model-router or model-router-tui (which imports its sibling) against
+  # OpenCode's own dependencies (effect), laid out like the local plugin check so imports resolve the same way.
+  modelRouterTest = host: home:
+    validationPkgs.${host.system}.writeShellApplication {
+      name = "model-router-test";
+      runtimeInputs = [(mkUnstablePkgs host.system).bun];
+      text = ''
+        source=$(realpath "''${1:?usage: model-router-test <model-router or model-router-tui directory> [bun test arguments]}")
+        shift
+        work=$(mktemp -d)
+        trap 'rm -rf "$work"' EXIT
+        mkdir -p "$work/packages/plugin"
+        ln -s ${home.programs.opencode.package.node_modules}/packages/plugin/node_modules "$work/packages/plugin/node_modules"
+        for package in model-router model-router-tui; do
+          cp -R "$(dirname "$source")/$package" "$work/packages/plugin/$package"
+          chmod -R u+w "$work/packages/plugin/$package"
+        done
+        cd "$work/packages/plugin/$(basename "$source")"
+        bun test "$@"
+      '';
+    };
   aiToolsCheck = host: home: let
     pkgs = validationPkgs.${host.system};
     unstable = mkUnstablePkgs host.system;
@@ -101,7 +120,13 @@
 in {
   formatter = forSupportedSystems (system: validationPkgs.${system}.alejandra);
   packages = forSupportedSystems (system:
-    {validate = validators.${system};}
+    {
+      validate = validators.${system};
+      model-router-test =
+        if system == hosts.nixos.system
+        then modelRouterTest hosts.nixos nixosHome
+        else modelRouterTest hosts.macos darwinHome;
+    }
     // nixpkgs.lib.optionalAttrs (system == hosts.nixos.system) {
       opencode-auto-e2e-runner = openCodeE2ERunner;
     }
