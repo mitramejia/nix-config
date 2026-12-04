@@ -27,28 +27,26 @@ MODEL_ROUTER_ACCEPTANCE=1 node modules/home/common/opencode/model-router/accepta
 The release runner first installs the actual Home Manager source paths as
 symlinks in a disposable config (failing if they differ from the router's
 sources in this directory) and checks that the model catalog contains
-`openai/auto`. It then loads a writable copy of the plugin and injects a
+`claude-agent/auto`. It then loads a writable copy of the plugin and injects a
 synthetic classifier on an ephemeral loopback port. The manual command above
 only runs the latter routing checks.
 The production plugin still uses `127.0.0.1:18791`; the fixture neither contacts
 nor stops an existing service there.
-A synthetic OpenAI endpoint records the actual outbound model and prompt, then
-intentionally rejects inference. The fixture checks catalog selection of Luna with high reasoning effort, malformed
-classifier identity → Terra, direct Terra → classifier bypass, synthetic wakes and later turns staying
-unclassified, and a new `openai/auto` session pinned by its first prompt (the
-`model-switched` entry precedes that prompt, which the pinned model answers).
-Last, the OpenAI endpoint rejects the login with 401: a new `openai/auto`
-session routed to Luna must fail over within the same turn to Claude Auto's
-backing model (context: `model-switched`, `user`, `model-switched`, an
-error-free assistant answer from the Claude endpoint, `idle`), and the server
-must publish the `rpc.local.model-router.notice` event. With OpenAI now marked
-down, a further new `openai/auto` session must be diverted to Claude's `sonnet`
-before its first request (context: `model-switched`, `user`, assistant answer,
-`idle`; no classifier request, no OpenAI dispatch) with its own notice. The Claude Agent SDK is
-not available in the fixture, so `claude-agent` is configured as an Anthropic
-Messages provider with one `sonnet` model on a second loopback endpoint; Claude
-Auto classification and the TUI toast are covered by unit tests. It uses no
-real credentials or model inference and does not validate real D3 weights or
-provider responses. The synthetic classifier exercises the router's decision
-server HTTP contract, not the local D3 adapter or its launcher. Temporary files
-are removed on normal exit.
+The Claude Agent SDK is not available in the fixture, so `claude-agent` is
+configured as an Anthropic Messages provider with `opus`, `sonnet` and `haiku`
+on a second loopback endpoint, which records the actual outbound model and
+prompt and answers with a fixed text. The fixture checks catalog selection of
+Haiku with high effort, malformed classifier identity → Sonnet (the alias's
+backing model), direct Opus → classifier bypass, synthetic wakes and later
+turns staying unclassified, a new `claude-agent/auto` session pinned by its
+first prompt (the `model-switched` entry precedes that prompt, which the pinned
+model answers) and the classifier-failure fallback. Last, the endpoint rejects
+the login with 401: the routed session stays on its model (there is no other
+provider to fail over to), and a further new `claude-agent/auto` session, with
+the login fixed but Claude still marked down, skips the classifier and starts
+on `sonnet` (context: `model-switched`, `user`, an error-free assistant answer,
+`idle`). Cross-provider failover, divert and the TUI toast are covered by unit
+tests. The fixture uses no real credentials or model inference and does not
+validate real D3 weights or provider responses. The synthetic classifier
+exercises the router's decision server HTTP contract, not the local D3 adapter
+or its launcher. Temporary files are removed on normal exit.

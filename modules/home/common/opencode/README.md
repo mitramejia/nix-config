@@ -32,15 +32,17 @@ inventory, not provider configuration.
 
 The router classifies a session's first prompt through the local D3 classifier
 at `127.0.0.1:18791/v1/systemone` (plaintext loopback; no credentials or
-`DECISION_API_KEY` are sent), and fails a session over to the other provider
-when its login expires or it is unavailable. Port, classifier identity and
+`DECISION_API_KEY` are sent). Claude Agent is the only routed provider, so an
+expired login or outage marks it down but has no other provider to fail over
+to; the failover mechanism is provider-neutral and takes effect once a second
+provider is added. Port, classifier identity and
 request limits are in `model-router/config.ts`; the port must match the server.
 On NixOS the classifier runs as a user service; elsewhere start it with
 `decision-model-server` (see
 [`decision-model-server/README.md`](../decision-model-server/README.md)). The
 5-second deadline leaves room for warmed GPU decisions, measured at 1.72–1.74
-seconds on an RX 9070. Routing, failover and notice policies are documented in
-[model-router/README.md](model-router/README.md).
+seconds on an RX 9070. Routing, failover and notice policies, and how to add a
+provider, are documented in [model-router/README.md](model-router/README.md).
 
 ## Shared unstable package
 

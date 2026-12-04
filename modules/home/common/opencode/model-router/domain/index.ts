@@ -1,5 +1,8 @@
 // Pure routing domain: no OpenCode, Effect, transport, or I/O dependencies.
-export { candidates, type Candidate, type CatalogModel } from "./catalog"
+export {
+  aliasBacking, candidates, familyOf, providerCatalogs, tierOf,
+  type Candidate, type CatalogModel, type ProviderCatalog, type ProviderCatalogs, type Release,
+} from "./catalog"
 export { decision } from "./effort"
 export { classifyFailure, type FailureKind, type ProviderFailure } from "./failure"
 export { defaultPolicy, divertTarget, eligibleProviders, failoverTarget, shouldFailover, type RoutingPolicy } from "./policy"

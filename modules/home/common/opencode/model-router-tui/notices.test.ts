@@ -31,9 +31,9 @@ test("router notices become toasts for their session", () => {
   const fake = fakeContext()
   const stop = showRouterNotices(fake.ctx)
   expect(fake.requested).toEqual([noticeRpc])
-  fake.handlers[0]({ data: { level: "warning", title: "Model router failover", message: "Claude login expired — switched to GPT-6.1 Terra", sessionID: "s" } })
+  fake.handlers[0]({ data: { level: "warning", title: "Model router failover", message: "Claude login expired — switched to Claude Opus 4.7", sessionID: "s" } })
   expect(fake.toasts).toEqual([{
-    variant: "warning", title: "Model router failover", message: "Claude login expired — switched to GPT-6.1 Terra",
+    variant: "warning", title: "Model router failover", message: "Claude login expired — switched to Claude Opus 4.7",
     sessionID: "s", duration: 10_000,
   }])
   stop()

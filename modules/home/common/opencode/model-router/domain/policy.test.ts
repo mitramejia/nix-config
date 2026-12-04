@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import type { Candidate } from "./catalog"
+import { providerCatalogs, type Candidate, type ProviderCatalogs } from "./catalog"
 import type { FailureKind } from "./failure"
 import {
   defaultPolicy, divertTarget, eligibleProviders, failoverTarget, shouldFailover,
@@ -19,63 +19,79 @@ test("default policy keeps routing within the alias's provider", () => {
   })
 })
 
-test.each<[string, ProviderID, RoutingPolicy, (provider: ProviderID) => boolean, ProviderID[]]>([
-  ["own provider, healthy", "claude-agent", defaultPolicy, healthy, ["claude-agent"]],
-  ["own provider, unhealthy", "claude-agent", defaultPolicy, only("openai"), []],
-  ["own provider ignores other health", "openai", defaultPolicy, only("openai"), ["openai"]],
-  ["any provider, all healthy", "claude-agent", anyProvider, healthy, ["openai", "claude-agent"]],
-  ["any provider skips unhealthy", "openai", anyProvider, only("claude-agent"), ["claude-agent"]],
-])("eligibleProviders: %s", (_name, alias, policy, isHealthy, expected) => {
-  expect(eligibleProviders(alias, policy, isHealthy)).toEqual(expected)
+test.each<[string, RoutingPolicy, (provider: ProviderID) => boolean, ProviderID[]]>([
+  ["own provider, healthy", defaultPolicy, healthy, ["claude-agent"]],
+  ["own provider, unhealthy", defaultPolicy, only(), []],
+  ["any provider, healthy", anyProvider, healthy, ["claude-agent"]],
+  ["any provider skips unhealthy", anyProvider, only(), []],
+])("eligibleProviders: %s", (_name, policy, isHealthy, expected) => {
+  expect(eligibleProviders("claude-agent", policy, isHealthy)).toEqual(expected)
 })
 
 const candidate = (id: string, efforts: string[] = ["high"]): Candidate => ({ id, name: id, efforts })
-const catalog = {
-  openai: [candidate("gpt-6-terra", ["low", "high"]), candidate("gpt-6-sol"), candidate("gpt-6-luna"), candidate("gpt-6-astra")],
-  "claude-agent": [candidate("opus", ["high", "max"]), candidate("sonnet"), candidate("haiku"), candidate("claude-fable-5-2[1m]")],
-}
+const claude = [candidate("opus", ["high", "max"]), candidate("sonnet"), candidate("haiku"), candidate("claude-fable-5-2[1m]")]
+
+test("with only the configured provider there is never a failover or divert target", () => {
+  const shared = { policy: defaultPolicy, isHealthy: only(), candidates: { "claude-agent": claude }, backing: { "claude-agent": "sonnet" } }
+  expect(failoverTarget({ ...shared, failing: { providerID: "claude-agent", id: "opus" } })).toBeUndefined()
+  expect(divertTarget({ ...shared, alias: "claude-agent" })).toBeUndefined()
+})
+
+// Cross-provider failover is generic; a synthetic second provider stands in for a future one. Its ID is cast, so
+// tables naming both providers are built from entries: as literals, TypeScript would see a duplicate key.
+const open = "open-models" as ProviderID
+const byProvider = <T>(...entries: [ProviderID, T][]): Record<ProviderID, T> => Object.fromEntries(entries) as Record<ProviderID, T>
+const catalogs: ProviderCatalogs = byProvider(["claude-agent", providerCatalogs["claude-agent"]], [open, {
+  families: ["large", "medium", "small"],
+  effortSetting: "effort",
+  release: (id: string) => {
+    const match = /^open-(large|medium|small)$/.exec(id)
+    return match ? { family: match[1], version: [1] } : undefined
+  },
+}])
+const catalog = byProvider<readonly Candidate[]>(
+  ["claude-agent", claude],
+  [open, [candidate("open-large", ["low", "high"]), candidate("open-medium"), candidate("open-small")]],
+)
+const backing = byProvider(["claude-agent", "sonnet"], [open, "open-medium"])
 const input = (overrides: Partial<FailoverInput>): FailoverInput => ({
   failing: { providerID: "claude-agent", id: "opus" },
   policy: defaultPolicy,
   isHealthy: healthy,
   candidates: catalog,
-  backing: { openai: "gpt-6-terra", "claude-agent": "sonnet" },
+  backing,
+  catalogs,
   ...overrides,
 })
 
-test.each<[string, string, ProviderID, string]>([
-  ["opus → terra", "opus", "openai", "gpt-6-terra"],
-  ["sonnet → sol", "sonnet", "openai", "gpt-6-sol"],
-  ["versioned haiku → luna", "claude-haiku-4-5", "openai", "gpt-6-luna"],
-  ["fable → astra", "claude-fable-5-2[1m]", "openai", "gpt-6-astra"],
-  ["terra → opus", "gpt-6-terra", "claude-agent", "opus"],
-  ["sol → sonnet", "gpt-7-sol", "claude-agent", "sonnet"],
-  ["luna → haiku", "gpt-6-luna", "claude-agent", "haiku"],
-  ["astra → fable", "gpt-6-astra", "claude-agent", "claude-fable-5-2[1m]"],
-])("failoverTarget maps tiers: %s", (_name, id, target, expected) => {
-  const from: ProviderID = target === "openai" ? "claude-agent" : "openai"
-  expect(failoverTarget(input({ failing: { providerID: from, id } }))).toEqual({ providerID: target, id: expected })
+test.each<[string, ModelRef, ModelRef]>([
+  ["opus → large", { providerID: "claude-agent", id: "opus" }, { providerID: open, id: "open-large" }],
+  ["versioned haiku → small", { providerID: "claude-agent", id: "claude-haiku-4-5" }, { providerID: open, id: "open-small" }],
+  ["large → opus", { providerID: open, id: "open-large" }, { providerID: "claude-agent", id: "opus" }],
+  ["medium → sonnet", { providerID: open, id: "open-medium" }, { providerID: "claude-agent", id: "sonnet" }],
+])("failoverTarget maps tiers by family position: %s", (_name, failing, expected) => {
+  expect(failoverTarget(input({ failing }))).toEqual(expected)
 })
 
-test("failoverTarget falls back to the other provider's backing model without an equivalent", () => {
-  expect(failoverTarget(input({ candidates: { ...catalog, openai: [candidate("gpt-6-terra"), candidate("gpt-6-luna")] }, failing: { providerID: "claude-agent", id: "sonnet" } })))
-    .toEqual({ providerID: "openai", id: "gpt-6-terra" })
+test("failoverTarget falls back to the other provider's backing model without a tier equivalent", () => {
+  expect(failoverTarget(input({ failing: { providerID: "claude-agent", id: "claude-fable-5-2[1m]" } })))
+    .toEqual({ providerID: open, id: "open-medium" })
   expect(failoverTarget(input({ failing: { providerID: "claude-agent", id: "unknown-model" } })))
-    .toEqual({ providerID: "openai", id: "gpt-6-terra" })
+    .toEqual({ providerID: open, id: "open-medium" })
 })
 
 test("failoverTarget keeps a variant only where the target supports it", () => {
-  expect(failoverTarget(input({ failing: { providerID: "openai", id: "gpt-6-terra", variant: "high" } })))
+  expect(failoverTarget(input({ failing: { providerID: open, id: "open-large", variant: "high" } })))
     .toEqual({ providerID: "claude-agent", id: "opus", variant: "high" })
-  expect(failoverTarget(input({ failing: { providerID: "openai", id: "gpt-6-terra", variant: "low" } })))
+  expect(failoverTarget(input({ failing: { providerID: open, id: "open-large", variant: "low" } })))
     .toEqual({ providerID: "claude-agent", id: "opus" })
 })
 
 test.each<[string, Partial<FailoverInput>]>([
   ["cross-provider failover disabled", { policy: noCrossProvider }],
   ["other provider unhealthy", { isHealthy: only("claude-agent") }],
-  ["other provider has no candidates", { candidates: { "claude-agent": catalog["claude-agent"] } }],
-  ["no equivalent and backing missing", { candidates: { ...catalog, openai: [candidate("gpt-6-luna")] }, backing: {} }],
+  ["other provider has no candidates", { candidates: { "claude-agent": claude } }],
+  ["no equivalent and backing missing", { candidates: { ...catalog, [open]: [candidate("open-small")] }, backing: {} }],
 ])("failoverTarget is undefined when %s", (_name, overrides) => {
   expect(failoverTarget(input(overrides))).toBeUndefined()
 })
@@ -83,22 +99,22 @@ test.each<[string, Partial<FailoverInput>]>([
 const divert = (overrides: Partial<DivertInput>): DivertInput => ({
   alias: "claude-agent",
   policy: defaultPolicy,
-  isHealthy: only("openai"),
+  isHealthy: only(open),
   candidates: catalog,
-  backing: { openai: "gpt-6-terra", "claude-agent": "sonnet" },
+  backing,
+  catalogs,
   ...overrides,
 })
 
 test.each<[string, Partial<DivertInput>, ModelRef | undefined]>([
-  ["down Claude sends Sonnet's tier to OpenAI", {}, { providerID: "openai", id: "gpt-6-sol" }],
-  ["down OpenAI sends Terra's tier to Claude", { alias: "openai", isHealthy: only("claude-agent") }, { providerID: "claude-agent", id: "opus" }],
-  ["a supported explicit effort is kept", { explicitEffort: "high" }, { providerID: "openai", id: "gpt-6-sol", variant: "high" }],
-  ["an unsupported explicit effort is dropped", { explicitEffort: "max" }, { providerID: "openai", id: "gpt-6-sol" }],
+  ["down Claude sends Sonnet's tier to the other provider", {}, { providerID: open, id: "open-medium" }],
+  ["a supported explicit effort is kept", { explicitEffort: "high" }, { providerID: open, id: "open-medium", variant: "high" }],
+  ["an unsupported explicit effort is dropped", { explicitEffort: "max" }, { providerID: open, id: "open-medium" }],
   ["healthy alias provider is not diverted", { isHealthy: healthy }, undefined],
   ["any-provider scope classifies across providers instead", { policy: anyProvider }, undefined],
   ["cross-provider failover disabled", { policy: noCrossProvider }, undefined],
   ["both providers down", { isHealthy: only() }, undefined],
-  ["alias without a backing model", { backing: { openai: "gpt-6-terra" } }, undefined],
+  ["alias without a backing model", { backing: { [open]: "open-medium" } }, undefined],
 ])("divertTarget: %s", (_name, overrides, expected) => {
   expect(divertTarget(divert(overrides))).toEqual(expected)
 })

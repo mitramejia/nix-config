@@ -1,4 +1,5 @@
-export const providers = ["openai", "claude-agent"] as const
+// The providers the router owns an `auto` alias for. Adding one also needs its entry in `providerCatalogs`.
+export const providers = ["claude-agent"] as const
 
 export type ProviderID = (typeof providers)[number]
 

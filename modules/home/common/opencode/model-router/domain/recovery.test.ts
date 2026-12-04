@@ -3,7 +3,7 @@ import { recovers, type Connection, type LoginEvent } from "./recovery"
 
 const ok = (id: string): Connection => ({ id, needsAuth: false })
 const signIn = (id: string): Connection => ({ id, needsAuth: true })
-const switched = (credentialID: string | null): LoginEvent => ({ type: "credential.switched", integrationID: "openai", credentialID })
+const switched = (credentialID: string | null): LoginEvent => ({ type: "credential.switched", integrationID: "claude-agent", credentialID })
 const updated: LoginEvent = { type: "integration.updated" }
 
 test.each<[string, LoginEvent, Connection | undefined, Connection | undefined, boolean]>([

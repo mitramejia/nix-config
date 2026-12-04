@@ -1,6 +1,7 @@
 ---
 name: pr-review-style
 description: Writing reference used explicitly by pr-reviewer for PR review comments and replies in Mitra's voice.
+disable-model-invocation: true
 ---
 
 # PR review style

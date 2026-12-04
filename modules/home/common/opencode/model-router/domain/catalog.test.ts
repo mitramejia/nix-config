@@ -1,76 +1,68 @@
 import { expect, test } from "bun:test"
-import { candidates, familyOf, type CatalogModel } from "./catalog"
+import { aliasBacking, candidates, familyOf, tierOf, type CatalogModel } from "./catalog"
 
 function model(id: string, overrides: Partial<CatalogModel> = {}): CatalogModel {
   return {
-    id, modelID: id, providerID: "openai", name: id, enabled: true, type: "chat",
+    id, modelID: id, providerID: "claude-agent", name: id, enabled: true, type: "chat",
     capabilities: { tools: true, input: ["text"], output: ["text"] },
-    variants: [{ id: "high", settings: { reasoningEffort: "high" } }],
+    variants: [{ id: "high", settings: { thinking: { type: "adaptive" }, effort: "high" } },
+      { id: "on", settings: { thinking: { type: "enabled", budgetTokens: 16000 } } }],
     ...overrides,
   }
 }
 
-const claude = (id: string, overrides: Partial<CatalogModel> = {}) => model(id, {
-  providerID: "claude-agent",
-  variants: [{ id: "high", settings: { thinking: { type: "adaptive" }, effort: "high" } },
-    { id: "on", settings: { thinking: { type: "enabled", budgetTokens: 16000 } } }],
-  ...overrides,
-})
-
-test("catalog selects newest eligible standard release per family", () => {
-  expect(candidates([
-    model("gpt-6.9-terra"), model("gpt-6.10-terra"), model("gpt-7-terra", { enabled: false }),
-    model("gpt-6-sol"), model("gpt-6-luna"), model("gpt-6-astra"),
-    model("gpt-7-luna-preview"), model("gpt-9-terra-fast"), model("gpt-9-terra-flex"),
-    model("gpt-9-terra-codex"), model("gpt-9-terra", { modelID: "alias" }),
-    model("gpt-10-terra", { status: "beta" }),
-    model("gpt-9-sol", { providerID: "other" }), model("gpt-99"), model("auto"),
-  ]).map((item) => item.id)).toEqual(["gpt-6.10-terra", "gpt-6-sol", "gpt-6-luna", "gpt-6-astra"])
-  expect(candidates([model("gpt-6-luna")]).map((item) => item.id)).toEqual(["gpt-6-luna"])
-  expect(candidates([])).toEqual([])
-})
-
-test("Claude Agent catalog selects family aliases and versioned releases with actual effort variants", () => {
+test("catalog selects family aliases and versioned releases with actual effort variants", () => {
   const selected = candidates([
-    claude("claude-opus-4-9"), claude("claude-opus-4-10"), claude("claude-sonnet-5"),
-    claude("haiku"), claude("opus"), claude("sonnet"), claude("claude-fable-5-2[1m]"), claude("claude-opus-5-fast"),
-    claude("claude-opus-5-20260101"), claude("claude-opus-9", { enabled: false }),
-    claude("claude-sonnet-9", { status: "beta" }), claude("claude-opus-10", { modelID: "other" }),
-    model("gpt-9-terra"),
+    model("claude-opus-4-9"), model("claude-opus-4-10"), model("claude-sonnet-5"),
+    model("haiku"), model("opus"), model("sonnet"), model("claude-fable-5-2[1m]"), model("claude-opus-5-fast"),
+    model("claude-opus-5-20260101"), model("claude-opus-9", { enabled: false }),
+    model("claude-sonnet-9", { status: "beta" }), model("claude-opus-10", { modelID: "other" }),
+    model("claude-haiku-9", { type: "embedding" }), model("auto"), model("d3-auto"),
   ], false, "claude-agent")
   expect(selected.map((item) => item.id)).toEqual(["opus", "sonnet", "haiku", "claude-fable-5-2[1m]"])
   expect(selected[0].efforts).toEqual(["high"])
   expect(candidates([
-    claude("opus", { enabled: false }), claude("claude-opus-4-6"),
-    claude("fable", { status: "deprecated" }), claude("claude-fable-5-1"), claude("claude-fable-5-2[1m]"),
-    claude("claude-opus-9", { providerID: "anthropic" }),
+    model("opus", { enabled: false }), model("claude-opus-4-6"),
+    model("fable", { status: "deprecated" }), model("claude-fable-5-1"), model("claude-fable-5-2[1m]"),
+    model("claude-opus-9", { providerID: "anthropic" }),
   ], false, "claude-agent").map((item) => item.id)).toEqual(["claude-opus-4-6", "claude-fable-5-2[1m]"])
+  expect(candidates([], false, "claude-agent")).toEqual([])
+})
+
+test("versions compare numerically", () => {
+  expect(candidates([model("claude-opus-4-9"), model("claude-opus-4-10"), model("claude-opus-4")], false, "claude-agent")
+    .map((item) => item.id)).toEqual(["claude-opus-4-10"])
 })
 
 test("latest and full inventories retain the same candidate metadata", () => {
   const models = [
-    model("gpt-6-terra"),
-    model("gpt-7-terra", {
+    model("claude-opus-4-6"),
+    model("claude-opus-4-7", {
       cost: [{ input: 10, output: 20, tier: "long" }, { input: 2, output: 8 }],
-      variants: [{ id: "high", settings: { reasoningEffort: "high" } }, { id: "high", settings: { reasoningEffort: "high" } }],
+      variants: [{ id: "high", settings: { effort: "high" } }, { id: "high", settings: { effort: "high" } }],
     }),
   ]
-  expect(candidates(models)[0]).toEqual(candidates(models, true)[1])
-  expect(candidates(models)[0]).toEqual({
-    id: "gpt-7-terra", name: "gpt-7-terra", cost: { input: 2, output: 8 }, efforts: ["high"],
+  expect(candidates(models, false, "claude-agent")[0]).toEqual(candidates(models, true, "claude-agent")[1])
+  expect(candidates(models, false, "claude-agent")[0]).toEqual({
+    id: "claude-opus-4-7", name: "claude-opus-4-7", cost: { input: 2, output: 8 }, efforts: ["high"],
   })
 })
 
 test.each([
-  ["openai", "gpt-6.10-terra", "terra"],
-  ["openai", "gpt-6-astra", "astra"],
-  ["openai", "gpt-6-terra-fast", undefined],
-  ["openai", "opus", undefined],
-  ["claude-agent", "sonnet", "sonnet"],
-  ["claude-agent", "claude-haiku-4-5", "haiku"],
-  ["claude-agent", "claude-fable-5-2[1m]", "fable"],
-  ["claude-agent", "claude-opus-5-20260101", undefined],
-  ["claude-agent", "gpt-6-terra", undefined],
-] as const)("familyOf(%s, %s) is %s", (provider, id, family) => {
-  expect(familyOf(provider, id)).toBe(family)
+  ["sonnet", "sonnet", 1],
+  ["claude-haiku-4-5", "haiku", 2],
+  ["claude-fable-5-2[1m]", "fable", 3],
+  ["claude-opus-5-20260101", undefined, undefined],
+  ["claude-opus-5-fast", undefined, undefined],
+  ["llama-3", undefined, undefined],
+] as const)("familyOf and tierOf for %s", (id, family, tier) => {
+  expect(familyOf("claude-agent", id)).toBe(family)
+  expect(tierOf("claude-agent", id)).toBe(tier)
+})
+
+test("Sonnet backs the alias when available, else the first family", () => {
+  const ids = (...list: string[]) => candidates(list.map((id) => model(id)), false, "claude-agent")
+  expect(aliasBacking(ids("opus", "sonnet", "haiku"), "claude-agent")?.id).toBe("sonnet")
+  expect(aliasBacking(ids("opus", "haiku"), "claude-agent")?.id).toBe("opus")
+  expect(aliasBacking([], "claude-agent")).toBeUndefined()
 })

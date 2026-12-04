@@ -28,7 +28,7 @@ test.each<[string, ProviderFailure, FailureKind]>([
   ["connection refused", { type: "provider.transport", message: "ECONNREFUSED: Unable to connect. Is the computer able to access the url?" }, "Other"],
   ["connection reset", { type: "provider.transport", message: "socket hang up" }, "Other"],
   ["stream dropped after a 200", { type: "provider.transport", message: "Connection lost", status: 200 }, "Other"],
-  ["local network loss", { type: "provider.transport", message: "Can't reach api.openai.com. Check the network connection. (getaddrinfo ENOTFOUND)" }, "Other"],
+  ["local network loss", { type: "provider.transport", message: "Can't reach api.anthropic.com. Check the network connection. (getaddrinfo ENOTFOUND)" }, "Other"],
   ["local network loss, unknown host", { type: "provider.transport", message: "Can't reach the provider. Check the network connection. (fetch failed)" }, "Other"],
   ["timeout", { type: "provider.timeout", message: "timed out" }, "Other"],
   ["Headroom cannot reach the upstream", { type: "provider.internal", message: "Bad Gateway", status: 502, response: { body: headroomUnreachable } }, "Other"],
@@ -49,8 +49,6 @@ test.each<[string, ProviderFailure, FailureKind]>([
 test.each<[string, FailureKind]>([
   ["provider.content-filter", "Other"],
   ["provider.quota", "Other"],
-  ["provider.chatgpt-limit", "Other"],
-  ["provider.chatgpt-workspace-limit", "Other"],
   ["provider.free-limit", "Other"],
   ["provider.invalid-request", "Other"],
   ["provider.invalid-output", "Other"],

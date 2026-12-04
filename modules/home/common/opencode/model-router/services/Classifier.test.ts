@@ -49,9 +49,9 @@ const failure = (available: readonly Candidate[], options: Partial<Classifier.Op
 
 function model(id: string, overrides: Partial<CatalogModel> = {}): CatalogModel {
   return {
-    id, modelID: id, providerID: "openai", name: id, enabled: true, type: "chat",
+    id, modelID: id, providerID: "claude-agent", name: id, enabled: true, type: "chat",
     capabilities: { tools: true, input: ["text"], output: ["text"] },
-    variants: [{ id: "high", settings: { reasoningEffort: "high" } }],
+    variants: [{ id: "high", settings: { effort: "high" } }],
     ...overrides,
   }
 }
@@ -64,12 +64,12 @@ const numbered = Array.from({ length: 20 }, (_, i) => {
 test("classifier receives catalog prices and effort tradeoffs without inventing missing prices", async () => {
   answer(() => ({}))
   const inventory = candidates([
-    model("gpt-7-terra", { cost: [{ input: 100, output: 200, tier: {} }, { input: 2, output: 8 }], variants: [
-      { id: "low", settings: { reasoningEffort: "low" } }, { id: "high", settings: { reasoningEffort: "high" } },
+    model("opus", { cost: [{ input: 100, output: 200, tier: {} }, { input: 2, output: 8 }], variants: [
+      { id: "low", settings: { effort: "low" } }, { id: "high", settings: { effort: "high" } },
     ] }),
-    model("gpt-7-sol"),
-  ])
-  expect(await Effect.runPromise(choose(inventory))).toEqual({ model: "gpt-7-terra", effort: "low" })
+    model("sonnet"),
+  ], false, "claude-agent")
+  expect(await Effect.runPromise(choose(inventory))).toEqual({ model: "opus", effort: "low" })
   expect(requests[0].questions.route.criteria.o1).toContain("input $2, output $8")
   expect(requests[0].questions.route.criteria.o2).toContain("price unknown")
   expect(requests[1].questions.route.criteria.o1).toContain("simple tasks")

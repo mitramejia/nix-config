@@ -37,10 +37,9 @@ installRouterFiles()
 
 let classifierRequests = []
 let dispatches = []
-let claudeDispatches = []
-let openaiLoginExpired = false
+let claudeLoginExpired = false
 let classifierMode = "select"
-let target = "gpt-6-luna"
+let target = "haiku"
 const classifier = http.createServer((req, res) => {
   let body = ""
   req.on("data", chunk => body += chunk)
@@ -54,33 +53,26 @@ const classifier = http.createServer((req, res) => {
     classifierRequests.push({ method: req.method, url: req.url, body: parsed })
     res.setHeader("content-type", "application/json")
     const criteria = Object.entries(parsed.questions.route.criteria)
-    const chosen = criteria.find(([, description]) => description.includes(target))
+    const chosen = criteria.find(([, description]) => description.includes(`(${target})`))
       ?? criteria.find(([, description]) => description.startsWith("high reasoning effort:"))
       ?? criteria[0]
     res.end(JSON.stringify({ model: classifierMode === "invalid" ? "wrong" : "vllm-sr/d3-lite", answers: { route: { type: "choice", choice: chosen[0] } } }))
   })
 })
-const provider = http.createServer((req, res) => {
-  let body = ""
-  req.on("data", chunk => body += chunk)
-  req.on("end", () => {
-    try { dispatches.push({ url: req.url, body: JSON.parse(body) }) } catch {}
-    // The assertion concerns the actual outbound model, not generated text. The failover scenario rejects the login.
-    const [status, error] = openaiLoginExpired
-      ? [401, { message: "Incorrect API key provided", type: "invalid_request_error", code: "invalid_api_key" }]
-      : [400, { message: "fixture intentionally stops inference" }]
-    res.writeHead(status, { "content-type": "application/json" })
-    res.end(JSON.stringify({ error }))
-  })
-})
-// Serves the failover target: Claude Auto's provider, backed by the Anthropic Messages protocol.
+// Stands in for the Claude Agent SDK: Claude Auto's provider, served over the Anthropic Messages protocol. It records
+// the actual outbound model and prompt; the provider-down scenario rejects the login.
 const sse = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
 const claude = http.createServer((req, res) => {
   let body = ""
   req.on("data", chunk => body += chunk)
   req.on("end", () => {
     const parsed = JSON.parse(body)
-    claudeDispatches.push({ url: req.url, body: parsed })
+    dispatches.push({ url: req.url, body: parsed })
+    if (claudeLoginExpired) {
+      res.writeHead(401, { "content-type": "application/json" })
+      res.end(JSON.stringify({ type: "error", error: { type: "authentication_error", message: "OAuth token has expired" } }))
+      return
+    }
     res.writeHead(200, { "content-type": "text/event-stream" })
     res.end([
       sse("message_start", { type: "message_start", message: {
@@ -110,10 +102,10 @@ async function waitForAutoCatalog(url, headers, request = fetch, attempts = 150,
     const response = await request(url, { headers, signal: AbortSignal.timeout(remaining) })
     text = await response.text()
     assert(response.ok, `managed catalog: ${response.status} ${text}`)
-    if (JSON.parse(text).data.some(model => model.providerID === "openai" && model.id === "auto")) return
+    if (JSON.parse(text).data.some(model => model.providerID === "claude-agent" && model.id === "auto")) return
     if (attempt + 1 < attempts) await new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(delay, deadline - now()))))
   }
-  assert.fail(`managed catalog missing openai/auto: ${text}`)
+  assert.fail(`managed catalog missing claude-agent/auto: ${text}`)
 }
 
 const matchesPrompt = (message, prompt) => message.content === prompt ||
@@ -127,19 +119,19 @@ assert(!matchesPrompt({ content: [{ text: "other prompt" }] }, "prompt"))
 // Verify the readiness loop against both delayed initialization and a missing plugin.
 let catalogReads = 0
 await waitForAutoCatalog("fixture", {}, async () => ({
-  ok: true, text: async () => JSON.stringify({ data: ++catalogReads === 1 ? [] : [{ providerID: "openai", id: "auto" }] }),
+  ok: true, text: async () => JSON.stringify({ data: ++catalogReads === 1 ? [] : [{ providerID: "claude-agent", id: "auto" }] }),
 }), 2, 0)
 assert.equal(catalogReads, 2)
 await assert.rejects(waitForAutoCatalog("fixture", {}, async () => ({
   ok: true, text: async () => '{"data":[]}',
-}), 2, 0), /missing openai\/auto/)
+}), 2, 0), /missing claude-agent\/auto/)
 let clock = 0
 let deadlineReads = 0
 await assert.rejects(waitForAutoCatalog("fixture", {}, async () => {
   deadlineReads++
   clock += 8000
   return { ok: true, text: async () => '{"data":[]}' }
-}, 150, 0, () => clock), /missing openai\/auto/)
+}, 150, 0, () => clock), /missing claude-agent\/auto/)
 assert.equal(deadlineReads, 2)
 
 function fixturePlugin() {
@@ -151,20 +143,23 @@ function fixturePlugin() {
 
 try {
   await listen(classifier, 0)
-  await listen(provider, 0)
   await listen(claude, 0)
   writeFileSync(path.join(config, "model-router/plugin.ts"),
     fixturePlugin())
-  const baseURL = `http://127.0.0.1:${provider.address().port}/v1`
+  const efforts = ids => ids.map(id => ({ id, settings: { effort: id } }))
+  const model = (name, variants) => ({ name, capabilities: { tools: true, input: ["text"], output: ["text"] }, variants: efforts(variants) })
   writeFileSync(path.join(config, "opencode.json"), JSON.stringify({
     plugins: [],
     providers: {
-      openai: { settings: { apiKey: "fixture-only", baseURL } },
-      // The router's providers are openai and claude-agent; this fixture stands in for the Claude Agent SDK.
+      // The router's provider is claude-agent; this fixture stands in for the Claude Agent SDK.
       "claude-agent": {
         name: "Claude Agent", package: "@opencode/ai/providers/anthropic",
         settings: { apiKey: "fixture-only", baseURL: `http://127.0.0.1:${claude.address().port}/v1` },
-        models: { sonnet: { name: "Sonnet", capabilities: { tools: true, input: ["text"], output: ["text"] } } },
+        models: {
+          opus: model("Opus", ["high", "max"]),
+          sonnet: model("Sonnet", ["low", "high"]),
+          haiku: model("Haiku", ["low", "high"]),
+        },
       },
     },
   }))
@@ -209,7 +204,7 @@ try {
       await waitForAutoCatalog(`${url}/api/model?location[directory]=${encodeURIComponent(project)}`, {
         authorization: `Basic ${Buffer.from("opencode:fixture-only").toString("base64")}`,
       })
-      console.log("PASS managed symlink catalog: openai/auto")
+      console.log("PASS managed symlink catalog: claude-agent/auto")
     } finally {
       child.stdin.end()
       const timer = setTimeout(() => child.kill("SIGKILL"), 5000)
@@ -241,9 +236,9 @@ try {
     return { exit, output, classifierRequests, dispatches }
   }
   const cases = [
-    { name: "catalog", mode: "select", model: "openai/auto", expected: "gpt-6-luna", effort: "high" },
-    { name: "fallback", mode: "invalid", model: "openai/auto", expected: "gpt-6.1-terra", count: 1 },
-    { name: "bypass", mode: "small", model: "openai/gpt-6.1-terra", expected: "gpt-6.1-terra", count: 0 },
+    { name: "catalog", mode: "select", model: "claude-agent/auto", expected: "haiku", effort: "high" },
+    { name: "fallback", mode: "invalid", model: "claude-agent/auto", expected: "sonnet", count: 1 },
+    { name: "bypass", mode: "select", model: "claude-agent/opus", expected: "opus", count: 0 },
   ]
   let failures = 0
   for (const test of cases) {
@@ -261,8 +256,8 @@ try {
       assert(result.dispatches.some(item =>
         item.body.model === test.expected && JSON.stringify(item.body).includes(prompt)), JSON.stringify(result))
       if (test.effort) assert.equal(result.dispatches.find(item =>
-        item.body.model === test.expected && item.body.input?.some(message =>
-          matchesPrompt(message, prompt)))?.body.reasoning?.effort, test.effort, JSON.stringify(result))
+        item.body.model === test.expected && item.body.messages?.some(message =>
+          matchesPrompt(message, prompt)))?.body.output_config?.effort, test.effort, JSON.stringify(result))
       console.log(`PASS ${test.name}: dispatched ${test.expected}${test.effort ? ` effort=${test.effort}` : ""}`)
     } catch (error) {
       failures++
@@ -270,7 +265,7 @@ try {
     }
   }
   classifierMode = "select"
-  target = "gpt-6-luna"
+  target = "haiku"
   classifierRequests = []
   dispatches = []
   const child = spawn(binary, ["serve", "--stdio", "--hostname", "127.0.0.1", "--port", "0"], {
@@ -325,7 +320,7 @@ try {
       const deadline = Date.now() + 15000
       while (Date.now() < deadline) {
         if (dispatches.length >= count) {
-          // The provider has rejected the request; wait for the session to become idle.
+          // The provider has answered the request; wait for the session to become idle.
           const context = await api(`/api/session/${id}/context`)
           if (Array.isArray(context) && context.at(-1)?.type === "idle") return
         }
@@ -340,126 +335,73 @@ try {
       return id
     }
     // A session already past its first prompt is never classified, even after switching to auto.
-    const explicit = await create({ id: "gpt-6.1-terra", providerID: "openai" })
-    await api(`/api/session/${explicit}/prompt`, { text: "A historical prompt sent using explicit Terra" })
+    const explicit = await create({ id: "sonnet", providerID: "claude-agent" })
+    await api(`/api/session/${explicit}/prompt`, { text: "A historical prompt sent using explicit Sonnet" })
     await waitForDispatch(explicit, 1)
     assert.equal(classifierRequests.length, 0)
-    await api(`/api/session/${explicit}/model`, { model: { id: "auto", providerID: "openai" } })
+    await api(`/api/session/${explicit}/model`, { model: { id: "auto", providerID: "claude-agent" } })
     await api(`/api/session/${explicit}/synthetic`, { text: "New automatic event, not a user prompt" })
     await waitForDispatch(explicit, 2)
     assert.equal(classifierRequests.length, 0, "synthetic wake must not classify a historical prompt")
-    assert.equal(dispatches.at(-1).body.model, "gpt-6.1-terra")
+    assert.equal(dispatches.at(-1).body.model, "sonnet")
     await api(`/api/session/${explicit}/prompt`, { text: "A later real prompt on auto" })
     await waitForDispatch(explicit, 3)
     assert.equal(classifierRequests.length, 0, "a later turn must not be classified")
-    assert.equal(dispatches.at(-1).body.model, "gpt-6.1-terra")
+    assert.equal(dispatches.at(-1).body.model, "sonnet")
     console.log("PASS synthetic wake and later turns are not classified")
     // A new auto session is pinned by its first real prompt, which that pinned model answers.
-    const routed = await create({ id: "auto", providerID: "openai" })
+    const routed = await create({ id: "auto", providerID: "claude-agent" })
     const prompt = "A first real user prompt"
     await api(`/api/session/${routed}/prompt`, { text: prompt })
     await waitForDispatch(routed, 4)
     assert.equal(classifierRequests.length, 2, "one model and one effort question")
     assert.equal(classifierRequests[0].body.state, prompt)
-    assert.equal(dispatches.at(-1).body.model, "gpt-6-luna")
+    assert.equal(dispatches.at(-1).body.model, "haiku")
     assert(JSON.stringify(dispatches.at(-1).body).includes(prompt))
     const pinned = await api(`/api/session/${routed}/context`)
     assert.deepEqual(pinned.map(message => message.type), ["model-switched", "user", "assistant", "idle"])
-    assert.equal(pinned.findLast(message => message.type === "assistant")?.model?.id, "gpt-6-luna")
+    assert.equal(pinned.findLast(message => message.type === "assistant")?.model?.id, "haiku")
     await api(`/api/session/${routed}/prompt`, { text: "Second prompt in the pinned session" })
     await waitForDispatch(routed, 5)
     assert.equal(classifierRequests.length, 2, "the pinned session is not reclassified")
-    assert.equal(dispatches.at(-1).body.model, "gpt-6-luna")
+    assert.equal(dispatches.at(-1).body.model, "haiku")
     console.log("PASS first prompt pins the session and later turns reuse it")
     classifierMode = "invalid"
-    const fallback = await create({ id: "auto", providerID: "openai" })
+    const fallback = await create({ id: "auto", providerID: "claude-agent" })
     await api(`/api/session/${fallback}/prompt`, { text: "Classifier fallback prompt" })
     await waitForDispatch(fallback, 6)
     const failed = await api(`/api/session/${fallback}/context`)
-    assert.equal(failed.findLast(message => message.type === "assistant")?.model?.id, "gpt-6.1-terra")
+    assert.equal(failed.findLast(message => message.type === "assistant")?.model?.id, "sonnet")
     console.log("PASS classifier failure pins the alias backing model")
-    // Last: the expired login marks OpenAI down for every later session on this server.
-    const notices = []
-    const subscription = new AbortController()
-    const events = await fetch(`${url}/api/event`, {
-      headers: { authorization: `Basic ${Buffer.from("opencode:fixture-only").toString("base64")}` },
-      signal: subscription.signal,
-    })
-    assert(events.ok, `/api/event: ${events.status}`)
-    const collecting = (async () => {
-      const decoder = new TextDecoder()
-      let buffer = ""
-      for await (const chunk of events.body) {
-        const frames = (buffer + decoder.decode(chunk, { stream: true })).split("\n\n")
-        buffer = frames.pop()
-        for (const line of frames.flatMap(frame => frame.split("\n")).filter(line => line.startsWith("data:"))) {
-          const event = JSON.parse(line.slice(5))
-          if (event.type === "rpc.local.model-router.notice") notices.push(event.data)
-        }
-      }
-    })().catch(error => {
-      if (!subscription.signal.aborted) throw error
-    })
-    try {
-      classifierMode = "select"
-      target = "gpt-6-luna"
-      openaiLoginExpired = true
-      const sent = { openai: dispatches.length, claude: claudeDispatches.length }
-      const session = await create({ id: "auto", providerID: "openai" })
-      const failoverPrompt = "Failover prompt after the OpenAI login expired"
-      await api(`/api/session/${session}/prompt`, { text: failoverPrompt })
-      const deadline = Date.now() + 15000
-      let context = []
-      while (Date.now() < deadline && (context.at(-1)?.type !== "idle" || notices.length === 0)) {
-        await new Promise(resolve => setTimeout(resolve, 50))
-        context = await api(`/api/session/${session}/context`)
-      }
-      const summary = JSON.stringify({ context, notices, stderr: stderr.slice(-2000) })
-      // Routing pins Luna before the prompt; the failed request is retried on Claude within the same turn.
-      assert.deepEqual(context.map(message => message.type), ["model-switched", "user", "model-switched", "assistant", "idle"], summary)
-      const answer = context.find(message => message.type === "assistant")
-      assert.equal(`${answer.model.providerID}/${answer.model.id}`, "claude-agent/sonnet", summary)
-      assert.equal(answer.error, undefined, summary)
-      assert.equal(context.at(-1).error, undefined, summary)
-      assert(JSON.stringify(answer.content).includes("FROM-CLAUDE-FIXTURE"), summary)
-      assert(dispatches.slice(sent.openai).some(item =>
-        item.body.model === "gpt-6-luna" && JSON.stringify(item.body).includes(failoverPrompt)), summary)
-      assert(claudeDispatches.slice(sent.claude).some(item =>
-        item.body.model === "sonnet" && JSON.stringify(item.body).includes(failoverPrompt)), summary)
-      assert.deepEqual(notices, [{
-        level: "warning", title: "Model router failover", message: "OpenAI login expired — switched to Sonnet", sessionID: session,
-      }], summary)
-      console.log("PASS an expired login fails over to Claude in the same turn and publishes a notice")
-      // OpenAI is now down: a new Codex Auto session starts on Claude without classifying or a failing request.
-      notices.length = 0
-      classifierRequests = []
-      const before = { openai: dispatches.length, claude: claudeDispatches.length }
-      const diverted = await create({ id: "auto", providerID: "openai" })
-      const divertPrompt = "New session while the OpenAI login is still expired"
-      await api(`/api/session/${diverted}/prompt`, { text: divertPrompt })
-      const divertDeadline = Date.now() + 15000
-      let divertContext = []
-      while (Date.now() < divertDeadline && (divertContext.at(-1)?.type !== "idle" || notices.length === 0)) {
-        await new Promise(resolve => setTimeout(resolve, 50))
-        divertContext = await api(`/api/session/${diverted}/context`)
-      }
-      const divertSummary = JSON.stringify({ context: divertContext, notices, stderr: stderr.slice(-2000) })
-      assert.deepEqual(divertContext.map(message => message.type), ["model-switched", "user", "assistant", "idle"], divertSummary)
-      const divertAnswer = divertContext.find(message => message.type === "assistant")
-      assert.equal(`${divertAnswer.model.providerID}/${divertAnswer.model.id}`, "claude-agent/sonnet", divertSummary)
-      assert.equal(divertAnswer.error, undefined, divertSummary)
-      assert.equal(classifierRequests.length, 0, divertSummary)
-      assert.equal(dispatches.length, before.openai, divertSummary)
-      assert(claudeDispatches.slice(before.claude).some(item =>
-        item.body.model === "sonnet" && JSON.stringify(item.body).includes(divertPrompt)), divertSummary)
-      assert.deepEqual(notices, [{
-        level: "warning", title: "Model router failover", message: "OpenAI login expired — using Sonnet", sessionID: diverted,
-      }], divertSummary)
-      console.log("PASS a new session on a down provider's alias is diverted to Claude and publishes a notice")
-    } finally {
-      subscription.abort()
-      await collecting
-    }
+    // Last: the expired login marks Claude down for every later session on this server.
+    classifierMode = "select"
+    claudeLoginExpired = true
+    const expired = await create({ id: "auto", providerID: "claude-agent" })
+    await api(`/api/session/${expired}/prompt`, { text: "Prompt after the Claude login expired" })
+    await waitForDispatch(expired, 7)
+    const rejected = await api(`/api/session/${expired}/context`)
+    const rejectedSummary = JSON.stringify({ context: rejected, stderr: stderr.slice(-2000) })
+    // With no other provider there is no failover: the session stays on its routed model.
+    assert.equal(rejected.filter(message => message.type === "model-switched").length, 1, rejectedSummary)
+    assert.equal(rejected.findLast(message => message.type === "assistant")?.model?.id, "haiku", rejectedSummary)
+    // A new session while Claude is down skips the classifier and starts on the alias's backing model.
+    claudeLoginExpired = false
+    classifierRequests = []
+    const sent = dispatches.length
+    const fresh = await create({ id: "auto", providerID: "claude-agent" })
+    const freshPrompt = "New session while Claude is marked down"
+    await api(`/api/session/${fresh}/prompt`, { text: freshPrompt })
+    await waitForDispatch(fresh, sent + 1)
+    const freshContext = await api(`/api/session/${fresh}/context`)
+    const freshSummary = JSON.stringify({ context: freshContext, stderr: stderr.slice(-2000) })
+    assert.deepEqual(freshContext.map(message => message.type), ["model-switched", "user", "assistant", "idle"], freshSummary)
+    const freshAnswer = freshContext.find(message => message.type === "assistant")
+    assert.equal(`${freshAnswer.model.providerID}/${freshAnswer.model.id}`, "claude-agent/sonnet", freshSummary)
+    assert.equal(freshAnswer.error, undefined, freshSummary)
+    assert(JSON.stringify(freshAnswer.content).includes("FROM-CLAUDE-FIXTURE"), freshSummary)
+    assert.equal(classifierRequests.length, 0, freshSummary)
+    assert(dispatches.slice(sent).some(item => item.body.model === "sonnet" && JSON.stringify(item.body).includes(freshPrompt)), freshSummary)
+    console.log("PASS an expired login marks Claude down; a new session skips classification for the backing model")
   } catch (error) {
     failures++
     console.error(`FAIL API session routing: ${error.message}`)
@@ -472,7 +414,6 @@ try {
   if (failures) process.exitCode = 1
 } finally {
   await close(classifier)
-  await close(provider)
   await close(claude)
   rmSync(root, { recursive: true, force: true })
 }

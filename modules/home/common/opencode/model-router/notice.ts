@@ -36,7 +36,7 @@ export function parseNotice(data: unknown): Notice | undefined {
   }
 }
 
-const providerLabels: Readonly<Record<string, string>> = { openai: "OpenAI", "claude-agent": "Claude" }
+const providerLabels: Readonly<Record<string, string>> = { "claude-agent": "Claude" }
 
 const providerLabel = (providerID: string) => providerLabels[providerID] ?? providerID
 
@@ -54,10 +54,10 @@ const cause = ({ kind, fromProviderID }: FailoverFacts) => {
 
 const failoverTitle = "Model router failover"
 
-// A request failed and the session moved to the other provider mid-turn.
+// A request failed and the session moved to another provider mid-turn.
 export const failoverNotice = (facts: FailoverFacts): Notice =>
   ({ level: "warning", title: failoverTitle, message: `${cause(facts)} — switched to ${facts.toName}`, sessionID: facts.sessionID })
 
-// A new session started on the other provider because its alias's provider was already down.
+// A new session started on another provider because its alias's provider was already down.
 export const divertNotice = (facts: FailoverFacts): Notice =>
   ({ level: "warning", title: failoverTitle, message: `${cause(facts)} — using ${facts.toName}`, sessionID: facts.sessionID })

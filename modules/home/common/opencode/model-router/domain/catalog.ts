@@ -20,19 +20,25 @@ export type CatalogModel = Readonly<{
   variants: readonly Readonly<{ id: string; settings?: Readonly<Record<string, unknown>> }>[]
 }>
 
-const families: Readonly<Record<ProviderID, readonly string[]>> = {
-  openai: ["terra", "sol", "luna", "astra"],
-  "claude-agent": ["opus", "sonnet", "haiku", "fable"],
-}
+export type Release = Readonly<{ family: string; version: readonly number[] }>
 
-type Release = { family: string; version: number[] }
+// How one provider's models are read. Adding a provider is an entry in `providerCatalogs`, not new branching.
+export type ProviderCatalog = Readonly<{
+  // Model families in tier order, which is also the order the classifier sees them in. Families at the same
+  // position in two providers are the same tier, so a failover substitutes one for the other.
+  families: readonly string[]
+  // The family that backs the provider's alias when available; else the first available family does.
+  backingFamily?: string
+  // The variant setting whose presence makes a variant an effort.
+  effortSetting: string
+  // A standard release's family and version; undefined for snapshots, previews, specialists and unknown IDs.
+  release: (id: string) => Release | undefined
+}>
 
-function release(provider: ProviderID, id: string): Release | undefined {
-  if (provider === "openai") {
-    const match = /^gpt-(\d+(?:\.\d+)*)-(terra|sol|luna|astra)$/.exec(id)
-    return match ? { family: match[2], version: match[1].split(".").map(Number) } : undefined
-  }
-  // Claude Agent exposes moving family aliases and some versioned releases.
+export type ProviderCatalogs = Readonly<Record<ProviderID, ProviderCatalog>>
+
+// Claude Agent exposes moving family aliases and some versioned releases.
+function claudeRelease(id: string): Release | undefined {
   const match = /^(?:(opus|sonnet|haiku|fable)|claude-(opus|sonnet|haiku|fable)-(\d+(?:-\d+)*)(?:\[1m\])?)$/.exec(id)
   if (!match) return undefined
   if (match[1]) return { family: match[1], version: [Number.MAX_SAFE_INTEGER] }
@@ -42,10 +48,40 @@ function release(provider: ProviderID, id: string): Release | undefined {
   return { family: match[2], version }
 }
 
-export const familyOf = (provider: ProviderID, id: string): string | undefined => release(provider, id)?.family
+export const providerCatalogs: ProviderCatalogs = {
+  "claude-agent": { families: ["opus", "sonnet", "haiku", "fable"], backingFamily: "sonnet", effortSetting: "effort", release: claudeRelease },
+}
 
-export function candidates(models: readonly CatalogModel[], includeOlder = false, provider: ProviderID = "openai"): Candidate[] {
-  const latest = new Map<string, { candidate: Candidate; version: number[] }>()
+export const familyOf = (provider: ProviderID, id: string, catalogs: ProviderCatalogs = providerCatalogs): string | undefined =>
+  catalogs[provider]?.release(id)?.family
+
+// A model's tier: its family's position in its provider's tier order.
+export function tierOf(provider: ProviderID, id: string, catalogs: ProviderCatalogs = providerCatalogs): number | undefined {
+  const family = familyOf(provider, id, catalogs)
+  const tier = family === undefined ? -1 : catalogs[provider].families.indexOf(family)
+  return tier < 0 ? undefined : tier
+}
+
+// The candidate an alias clones: its provider's backing family when available, else the first candidate.
+export function aliasBacking(
+  available: readonly Candidate[],
+  provider: ProviderID,
+  catalogs: ProviderCatalogs = providerCatalogs,
+): Candidate | undefined {
+  const { backingFamily } = catalogs[provider]
+  return available.find((candidate) => backingFamily !== undefined && familyOf(provider, candidate.id, catalogs) === backingFamily)
+    ?? available[0]
+}
+
+export function candidates(
+  models: readonly CatalogModel[],
+  includeOlder: boolean,
+  provider: ProviderID,
+  catalogs: ProviderCatalogs = providerCatalogs,
+): Candidate[] {
+  const catalog = catalogs[provider]
+  if (!catalog) return []
+  const latest = new Map<string, { candidate: Candidate; version: readonly number[] }>()
   const eligible: Candidate[] = []
   for (const model of models
     .filter((model) => model.providerID === provider && model.enabled &&
@@ -53,14 +89,14 @@ export function candidates(models: readonly CatalogModel[], includeOlder = false
       (model.type === undefined || model.type === "chat") &&
       (model.status === undefined || model.status === "active") && model.capabilities.tools &&
       model.capabilities.input.includes("text") && model.capabilities.output.includes("text"))) {
-    const parsed = release(provider, model.id)
+    const parsed = catalog.release(model.id)
     if (!parsed) continue
     const { family, version } = parsed
     const candidate: Candidate = {
       id: model.id, name: model.name,
       cost: model.cost?.find((item) => item.tier === undefined && Number.isFinite(item.input) && Number.isFinite(item.output) && item.input >= 0 && item.output >= 0),
       efforts: [...new Set(model.variants
-        .filter((variant) => typeof variant.settings?.[provider === "openai" ? "reasoningEffort" : "effort"] === "string")
+        .filter((variant) => typeof variant.settings?.[catalog.effortSetting] === "string")
         .map((variant) => variant.id))],
     }
     eligible.push(candidate)
@@ -72,7 +108,7 @@ export function candidates(models: readonly CatalogModel[], includeOlder = false
     }
   }
   if (includeOlder) return eligible
-  return families[provider].flatMap((family) => {
+  return catalog.families.flatMap((family) => {
     const candidate = latest.get(family)?.candidate
     return candidate ? [candidate] : []
   })

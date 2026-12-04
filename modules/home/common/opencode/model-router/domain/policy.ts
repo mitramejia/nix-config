@@ -1,4 +1,4 @@
-import { familyOf, type Candidate } from "./catalog"
+import { providerCatalogs, tierOf, type Candidate, type ProviderCatalogs } from "./catalog"
 import type { FailureKind } from "./failure"
 import { providers, type ModelRef, type ProviderID } from "./provider"
 
@@ -24,31 +24,27 @@ export function eligibleProviders(alias: ProviderID, policy: RoutingPolicy, isHe
   return (policy.scope === "own-provider" ? [alias] : [...providers]).filter(isHealthy)
 }
 
-// Families at the same tier substitute for each other across providers.
-const equivalentFamily: Readonly<Record<string, string>> = {
-  opus: "terra", terra: "opus",
-  sonnet: "sol", sol: "sonnet",
-  haiku: "luna", luna: "haiku",
-  fable: "astra", astra: "fable",
-}
-
 export type FailoverInput = Readonly<{
   failing: ModelRef
   policy: RoutingPolicy
   isHealthy: HealthCheck
   candidates: Readonly<Partial<Record<ProviderID, readonly Candidate[]>>>
   backing: Readonly<Partial<Record<ProviderID, string>>>
+  // The providers to fail over between and their tiers; the configured ones unless a test supplies others.
+  catalogs?: ProviderCatalogs
 }>
 
-// Failures worth failing over are provider-level, so only another provider can help.
-export function failoverTarget({ failing, policy, isHealthy, candidates, backing }: FailoverInput): ModelRef | undefined {
+// Failures worth failing over are provider-level, so only another provider can help: the first healthy one's
+// model at the same tier, else its alias's backing model. With a single provider there is never a target.
+export function failoverTarget({ failing, policy, isHealthy, candidates, backing, catalogs = providerCatalogs }: FailoverInput): ModelRef | undefined {
   if (!policy.failover.crossProvider) return undefined
-  const family = familyOf(failing.providerID, failing.id)
-  const target = family && equivalentFamily[family]
-  for (const provider of providers) {
-    if (provider === failing.providerID || !isHealthy(provider)) continue
+  const tier = tierOf(failing.providerID, failing.id, catalogs)
+  // `boolean` stops TypeScript inferring a type guard that narrows a single configured provider to `never`.
+  const others = (Object.keys(catalogs) as ProviderID[])
+    .filter((provider): boolean => provider !== failing.providerID && isHealthy(provider))
+  for (const provider of others) {
     const available = candidates[provider] ?? []
-    const chosen = available.find((candidate) => target && familyOf(provider, candidate.id) === target)
+    const chosen = available.find((candidate) => tier !== undefined && tierOf(provider, candidate.id, catalogs) === tier)
       ?? available.find((candidate) => candidate.id === backing[provider])
     if (!chosen) continue
     const variant = failing.variant && chosen.efforts.includes(failing.variant) ? failing.variant : undefined

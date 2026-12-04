@@ -1,15 +1,20 @@
 # Model router
 
-An OpenCode server plugin that adds `openai/auto` (Codex Auto) and
-`claude-agent/auto` (Claude Auto). A session on one of these aliases is pinned,
-on its first real prompt, to a real model chosen by a local D3 classifier, and
-moved to the other provider when its provider fails.
+An OpenCode server plugin that adds `claude-agent/auto` (Claude Auto). A session
+on the alias is pinned, on its first real prompt, to a real model chosen by a
+local D3 classifier. Claude Agent is currently the only routed provider. The
+code stays provider-neutral: every owned provider gets its own `auto` alias,
+and a session can fail over between providers, so adding one (for example an
+open-model server over the OpenAI-compatible protocol) is a table entry, not a
+rewrite (see [Adding a provider](#adding-a-provider)). With one provider,
+failover and divert have no target and do nothing.
 
 ## Architecture
 
 Dependencies point one way: domain → services → adapters → plugin.
 
-- `domain/` is pure (no OpenCode, Effect or I/O): candidate eligibility
+- `domain/` is pure (no OpenCode, Effect or I/O): the owned providers
+  (`provider.ts`), their catalog rules and candidate eligibility
   (`catalog.ts`), effort choice (`effort.ts`), failure classification
   (`failure.ts`), login recovery (`recovery.ts`) and the routing policy
   (`policy.ts`).
@@ -40,15 +45,15 @@ Dependencies point one way: domain → services → adapters → plugin.
 **Routing scope: own provider.** On a session's first real prompt (non-empty,
 no earlier `user` message), when its effective model (stored model, else its
 agent's model, else the configured default) is an owned alias, the classifier
-picks among the alias's own provider's candidates only: Codex Auto among OpenAI
-models, Claude Auto among Claude Agent models. The session is pinned to that
+picks among the alias's own provider's candidates only (Claude Auto among
+Claude Agent models). The session is pinned to that
 model and a supported effort. An explicit effort on the alias is passed to the
 classifier and kept only if the chosen model supports it. Routing is per
 session: later turns, synthetic and idle wakes, auxiliary requests and sessions
 that already have user history (e.g. after a restart) are never classified.
 Concurrent first prompts share one decision. If a client re-commits the alias,
 the earlier pin is re-applied without reclassifying. A pin belongs to the alias
-it was decided under: a session moved to the other provider's alias gets a new
+it was decided under: a session moved to another provider's alias gets a new
 decision (with history, `Skipped`, so it stays on that alias's backing model)
 instead of returning to the first alias's pin.
 
@@ -60,14 +65,14 @@ effort question keeps the chosen model without an effort.
 
 **Failure classification** (`domain/failure.ts`), applied to a failed request.
 OpenCode's error type is trusted when it is specific: a 403 it types as
-`provider.content-filter`, `provider.quota` or `provider.chatgpt-limit` stays
+`provider.content-filter`, `provider.quota` or another specific type stays
 `Other`. Status and body are read only when the type is `provider.unknown`,
 `provider.internal` or absent.
 
 The router fails over only when the provider answered with an error. A
 connection that failed or stalled before an answer (refused, DNS, no route,
 reset, timeout) says nothing about the provider and is usually this machine's
-network, where the other provider is just as unreachable; it is `Other`, and
+network, where any other provider is just as unreachable; it is `Other`, and
 OpenCode keeps retrying it. So a `provider.transport` or `provider.timeout`
 failure is `Unavailable` only when it carries a 5xx status. Headroom answers
 for an upstream it could not reach with its own 502, but its body names the
@@ -104,16 +109,18 @@ session still on its failover model after recovery is no longer the router's
 (see Ownership).
 
 **Failover.** The router's `retry` hook (unscoped; local hooks run after
-OpenCode's built-ins, so its decision wins) fails over at once on
-`AuthExpired`, and on `Unavailable` once three requests have failed
-(`unavailableFailuresBeforeFailover`; OpenCode's retry attempt n follows n − 1
-failed requests). `RateLimited` and `Other` leave OpenCode's retry decision
-untouched. The target is the other provider, if
-healthy, at the same tier — Opus↔Terra, Sonnet↔Sol, Haiku↔Luna, Fable↔Astra —
-else that provider's alias backing model, keeping the effort where supported.
-The retry runs immediately on the new model in the same turn, and the session
-stays pinned to it. A session fails over at most once per turn and never to a
-provider that is down, so it cannot ping-pong.
+OpenCode's built-ins, so its decision wins) reports the provider down and fails
+over at once on `AuthExpired`, and on `Unavailable` once three requests have
+failed (`unavailableFailuresBeforeFailover`; OpenCode's retry attempt n follows
+n − 1 failed requests). `RateLimited` and `Other` leave OpenCode's retry
+decision untouched. The target is the first other healthy provider's model at
+the same tier (the same position in each provider's family order), else that
+provider's alias backing model, keeping the effort where supported. The retry
+runs immediately on the new model in the same turn, and the session stays
+pinned to it. A session fails over at most once per turn and never to a
+provider that is down, so it cannot ping-pong. With Claude Agent as the only
+provider there is no target: the provider is still marked down, and OpenCode's
+own retry decision stands.
 
 Compaction requests go through the same `retry` hook with the same payload
 (the session's agent and model), so the router cannot tell them apart. OpenCode
@@ -124,16 +131,19 @@ and the turn's one failover is spent.
 
 **Pre-emptive divert.** A new session whose alias's provider is already down
 skips classification and starts on the failover target of the alias's backing
-model (e.g. Claude Auto backed by Sonnet → Sol), recorded as `Diverted`. This
+model (Claude Auto backed by Sonnet → the other provider's second tier),
+recorded as `Diverted`. This
 avoids spending its first request on a known failure. It counts as that turn's
-failover. With no healthy alternative, the classifier-failure fallback applies
-(logged as "alias provider down, no healthy alternative").
+failover. With no healthy alternative, which is always the case with one provider, the
+classifier-failure fallback applies without asking the classifier (logged as
+"alias provider down, no healthy alternative"): the session starts on the
+alias's backing model.
 
 **Notices.** Each failover or divert publishes the RPC event
 `rpc.local.model-router.notice` (a server plugin has no toast API); the TUI
-plugin shows it as a warning toast: "Claude login expired — switched to GPT-6.1
-Terra" after a failed request, "Claude login expired — using GPT-6.1 Sol" for a
-divert.
+plugin shows it as a warning toast, e.g. "Claude login expired — switched to
+<model>" after a failed request, "Claude login expired — using <model>" for a
+divert. Providers without a label in `notice.ts` are named by their ID.
 
 **Ownership.** The router acts only on sessions it owns: on an owned alias, or
 on the model it pinned. Manually switching to any other model opts the session
@@ -141,20 +151,37 @@ out, including a switch made while classification runs.
 
 ## Aliases and candidates
 
-Codex Auto considers one enabled, active, text/tool chat release per family:
-Terra, Sol, Luna, Astra. IDs must match `gpt-<numeric version>-<family>`;
-snapshots, previews, specialist and fast/flex/pro suffixes are excluded, and
-versions compare numerically. The first available family backs the alias.
-Claude Auto considers Claude Agent subscription models in Opus, Sonnet, Haiku,
-Fable order, preferring moving family aliases, else the newest
+Each provider's rules live in `providerCatalogs` (`domain/catalog.ts`). An
+alias considers one enabled, active, text/tool chat release per family, in the
+provider's family order; versions compare numerically. Claude Auto considers
+Claude Agent subscription models in Opus, Sonnet, Haiku, Fable order,
+preferring moving family aliases, else the newest
 `claude-<family>-<major>[-<minor>]` release (including `[1m]`); dated snapshots
-are excluded. Sonnet backs the alias when available, else the first family.
-Only variants with an effort setting count as efforts. A native `auto` wins,
+and suffixed specialist IDs are excluded. Sonnet backs the alias when
+available, else the first family. Only variants with the provider's effort
+setting (`effort` for Claude) count as efforts. A native `auto` wins,
 independently per provider. The router never reads subscription quota.
 
 Model descriptions sent to the classifier include names, IDs, tool support and
 untiered prices when known; prices are not quality claims. Prompt text (capped
 at 4,000 characters) goes only to the loopback classifier.
+
+## Adding a provider
+
+1. Add its OpenCode provider ID to `providers` in `domain/provider.ts`.
+2. Add its entry to `providerCatalogs` in `domain/catalog.ts`: its families in
+   tier order (the same position as a Claude family is that family's failover
+   equivalent), the family that backs its alias, the variant setting that names
+   an effort (`reasoningEffort` for most OpenAI-compatible servers), and a
+   `release` parser that accepts only its standard model IDs. IDs must not
+   parse for two providers. TypeScript rejects a provider without an entry.
+3. Name its alias in `adapters/aliases.ts` and its notice label in `notice.ts`.
+4. Add it to the catalog and plugin tests and the acceptance fixture. Failover
+   and divert need no code: they start working between the providers, and
+   `domain/policy.test.ts` already covers them with a synthetic second provider.
+
+Recovery assumes the provider's OpenCode integration shares its ID; a provider
+whose login emits no credential event recovers at the end of its cooldown.
 
 ## Discovery and freshness
 
