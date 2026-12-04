@@ -62,6 +62,14 @@ export function tierOf(provider: ProviderID, id: string, catalogs: ProviderCatal
   return tier < 0 ? undefined : tier
 }
 
+// A display name with the version its ID carries: "Fable" for `claude-fable-5-2[1m]` → "Fable 5.2". Names that
+// already contain a number, and IDs without a version, are left alone.
+export function versionedName(id: string, name: string): string {
+  if (/\d/.test(name)) return name
+  const match = /-(\d{1,2})(?:-(\d{1,2}))?(?=$|[-[])/.exec(id)
+  return match ? `${name} ${match[1]}${match[2] ? `.${match[2]}` : ""}` : name
+}
+
 // The candidate an alias clones: its provider's backing family when available, else the first candidate.
 export function aliasBacking(
   available: readonly Candidate[],

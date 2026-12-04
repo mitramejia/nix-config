@@ -1,5 +1,5 @@
 import type { Plugin } from "@opencode/plugin"
-import { aliasBacking, candidates, isProvider, providers, type CatalogModel, type ProviderID } from "../domain"
+import { aliasBacking, candidates, isProvider, providers, versionedName, type CatalogModel, type ProviderID } from "../domain"
 
 type ModelEditor = Parameters<Parameters<Plugin.Context["model"]["transform"]>[0]>[0]
 
@@ -19,11 +19,15 @@ export class Aliases {
     return Object.fromEntries(this.#backing)
   }
 
-  // A native `auto` wins independently per provider. Each alias clones its provider's backing family (Sonnet for
-  // Claude Auto), else its first available family.
+  // Names first get the version their ID carries. Then a native `auto` wins independently per provider; each alias
+  // clones its provider's backing family (Sonnet for Claude Auto), else its first available family, under its own name.
   readonly inject = (models: ModelEditor): void => {
     this.#backing.clear()
     for (const provider of providers) {
+      for (const { id, name } of models.list(provider)) {
+        const versioned = versionedName(id, name)
+        if (versioned !== name) models.update(provider, id, (model) => { model.name = versioned })
+      }
       const backing = aliasBacking(candidates(models.list(provider) as readonly CatalogModel[], false, provider), provider)
       const base = backing && models.get(provider, backing.id)
       if (!base || models.get(provider, "auto")) continue

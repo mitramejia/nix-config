@@ -112,7 +112,7 @@ async function harness(options: {
   const editor = {
     list: (provider: string) => Object.values(inventory[provider] ?? {}),
     get: (provider: string, id: string) => inventory[provider]?.[id],
-    update: (provider: string, id: string, fn: any) => { const item = {}; fn(item); inventory[provider][id] = { ...item, id } },
+    update: (provider: string, id: string, fn: any) => { const item = { ...inventory[provider][id] }; fn(item); inventory[provider][id] = { ...item, id } },
   }
   transform(editor)
   // Mirrors OpenCode: the hook runs before admission, then the prompt joins the history.
@@ -153,6 +153,18 @@ test("alias injection owns only configured providers and registers the prompt an
   expect(h.inventory.anthropic.auto).toBeUndefined()
   // No per-turn resolve hook: synthetic and idle wakes are never touched by the router.
   expect(Object.keys(h.hooks)).toEqual(["prompt", "retry"])
+})
+
+test("model names gain the version their ID carries; the alias keeps its own name", async () => {
+  const h = await harness({ inventory: { "claude-agent": {
+    "claude-opus-5": { ...make("claude-agent", "claude-opus-5"), name: "Opus" },
+    "claude-opus-4-8": { ...make("claude-agent", "claude-opus-4-8"), name: "Opus 4.8" },
+    opus: { ...make("claude-agent", "opus"), name: "Opus" },
+  } } })
+  h.transform()
+  const names = Object.fromEntries(Object.values(h.inventory["claude-agent"]).map((item: any) => [item.id, item.name]))
+  expect(names).toEqual({ "claude-opus-5": "Opus 5", "claude-opus-4-8": "Opus 4.8", opus: "Opus", auto: "Claude Auto" })
+  expect(h.inventory["claude-agent"].auto.modelID).toBe("opus")
 })
 
 test("Claude Auto is backed by Sonnet when available", async () => {

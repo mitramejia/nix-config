@@ -25,6 +25,8 @@ Dependencies point one way: domain → services → adapters → plugin.
   needs). `makeRouterLayer` provides all of them except `Host`.
 - `adapters/` bind to OpenCode: `HostLive.ts` implements `Host`, `aliases.ts`
   injects the aliases, `session.ts` holds the prompt, retry and recovery handlers.
+  The alias transform also appends the version an ID carries to a display
+  name that has no number (`claude-fable-5-2[1m]` "Fable" → "Fable 5.2").
 - `plugin.ts` builds one `ManagedRuntime`, registers the hooks and disposes the
   runtime on teardown. A failing hook is logged and leaves OpenCode's behaviour
   unchanged. `../plugins/model-router.ts` re-exports it, because OpenCode only

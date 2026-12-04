@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { aliasBacking, candidates, familyOf, tierOf, type CatalogModel } from "./catalog"
+import { aliasBacking, candidates, familyOf, tierOf, versionedName, type CatalogModel } from "./catalog"
 
 function model(id: string, overrides: Partial<CatalogModel> = {}): CatalogModel {
   return {
@@ -65,4 +65,15 @@ test("Sonnet backs the alias when available, else the first family", () => {
   expect(aliasBacking(ids("opus", "sonnet", "haiku"), "claude-agent")?.id).toBe("sonnet")
   expect(aliasBacking(ids("opus", "haiku"), "claude-agent")?.id).toBe("opus")
   expect(aliasBacking([], "claude-agent")).toBeUndefined()
+})
+
+test("display names gain the version their ID carries", () => {
+  for (const [id, name, expected] of [
+    ["claude-fable-5-2[1m]", "Fable", "Fable 5.2"],
+    ["claude-opus-5", "Opus", "Opus 5"],
+    ["claude-haiku-4-5-20251001", "Haiku", "Haiku 4.5"],
+    ["claude-opus-4-8", "Opus 4.8", "Opus 4.8"],
+    ["opus", "Opus", "Opus"],
+    ["auto", "Claude Auto", "Claude Auto"],
+  ]) expect(versionedName(id, name)).toBe(expected)
 })

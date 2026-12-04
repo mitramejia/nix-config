@@ -1,6 +1,6 @@
 // Pure routing domain: no OpenCode, Effect, transport, or I/O dependencies.
 export {
-  aliasBacking, candidates, familyOf, providerCatalogs, tierOf,
+  aliasBacking, candidates, familyOf, providerCatalogs, tierOf, versionedName,
   type Candidate, type CatalogModel, type ProviderCatalog, type ProviderCatalogs, type Release,
 } from "./catalog"
 export { decision } from "./effort"
