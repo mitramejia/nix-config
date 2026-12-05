@@ -39,6 +39,11 @@ in {
     }
     {path = "/System/Applications/Music.app/";}
     {path = "/Applications/Linear.app/";}
+    {path = "/Applications/Rex.app/";}
+    {path = "/Applications/Tailscale.app/";}
+    {path = "/Applications/OpenCode.app/";}
+    {path = "/Applications/Readwise.app/";}
+    {path = "/Applications/Stremio.app/";}
     {path = "${home.home.homeDirectory}/${home.targets.darwin.linkApps.directory}/${home.programs.zen-browser.package.applicationName}.app";}
     {
       path = "/System/Applications/iPhone Mirroring.app/";
