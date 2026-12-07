@@ -30,7 +30,6 @@
     recursive = true;
   };
 
-  services.espanso.enable = true;
   services.tailscale-systray.enable = true;
 
   services.superwhisper = {
