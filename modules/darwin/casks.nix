@@ -15,4 +15,5 @@
   "reader"
   "readwise-ibooks"
   "ardia"
+  "unsloth"
 ]
