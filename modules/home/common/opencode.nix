@@ -27,6 +27,9 @@
   '';
   upstreamPackage = unstablePkgs.opencode;
   routerFiles = import ./opencode/model-router/files.nix;
+  # ID of the 1Password "Production" Environment holding the Gmail MCP OAuth
+  # client. `op run --environment` takes an ID, not a name. Empty disables it.
+  opEnvironmentId = "daoxqqnewmomp3yzataoul5jq4";
   launcher = pkgs.writeShellApplication {
     name = "oc";
     runtimeInputs = [opencodePackage];
@@ -39,7 +42,14 @@
       # headroom_retrieve, as OpenCode does. Keep streaming on a dedicated
       # proxy so the override only applies to OpenCode.
       export HEADROOM_NO_CCR_RESPONSE_HANDLING=1
-      exec headroom wrap opencode --port 18788 -- "$@"
+      ${lib.optionalString (opEnvironmentId != "") ''
+        # Gmail MCP OAuth client credentials (GMAIL_MCP_CLIENT_ID and
+        # GMAIL_MCP_CLIENT_SECRET) live in a 1Password Environment; op run
+        # injects them for this process only. Without op, run unchanged.
+        if command -v op >/dev/null 2>&1; then
+          exec op run --environment ${opEnvironmentId} -- headroom wrap opencode --port 18788 -- "$@"
+        fi
+      ''}      exec headroom wrap opencode --port 18788 -- "$@"
     '';
   };
   opencodePackage = upstreamPackage.overrideAttrs (old: {
@@ -99,7 +109,7 @@
       plugins = platform.opencode.plugins;
       # Reconcile shared defaults for existing configs as well as new seeds.
       forceKeys = {inherit (openCodeSeed) default_agent model;};
-      removeMcpServers = ["statsig" "sequential-thinking"];
+      removeMcpServers = ["statsig" "sequential-thinking" "aws-mcp"];
       seed = openCodeSeed;
     }
     {

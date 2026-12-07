@@ -135,9 +135,11 @@ One-time setup in the Google account that owns the mailbox:
 2. Use the Web application client it creates. Add the redirect URI
    `http://127.0.0.1:19876/callback` and keep **Use this client for an
    AI-powered agent** selected.
-3. Export the client ID and secret where your shell or secret manager loads
-   them, outside this repo:
-   `GMAIL_MCP_CLIENT_ID` and `GMAIL_MCP_CLIENT_SECRET`.
+3. Store them as `GMAIL_MCP_CLIENT_ID` and `GMAIL_MCP_CLIENT_SECRET` in a
+   1Password Environment (needs `op` 2.41+). Put its ID in `opEnvironmentId`
+   in `modules/home/common/opencode.nix`; the `oc` launcher then runs through
+   `op run --environment <id>` so the values reach only that process. Plain
+   `opencode` doesn't get them, so export the two variables yourself there.
 4. Rebuild, open OpenCode, run `/mcps`, select `gmail`, and sign in. Check
    with `opencode mcp list`.
 
