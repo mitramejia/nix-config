@@ -11,18 +11,18 @@ capsule_padding = 16.0
 capsule_thickness = 0.99999998137354851
 center = [ "media", "volume" ]
 compositor_blur = false
-end = [ "tray", "bar", "cpu", "temp", "ram", "sysmon", "notifications", "bar_2", "clock" ]
+end = [ "tray", "headroom", "notifications", "clock" ]
 font_family = "Inter"
-font_scale = 0.89999998733401299
+font_scale = 0.99999998509883881
 margin_edge = 8
 margin_ends = 0
 margin_opposite_edge = 8
 padding = 16
 radius = 0
-scale = 0.90000000596046448
-start = [ "session", "workspaces" ]
-thickness = 38
-widget_spacing = 16
+scale = 1.0000000074505806
+start = [ "session", "workspaces", "spacer_monitor", "ram", "cpu", "temp", "sysmon" ]
+thickness = 46
+widget_spacing = 8
 
 [calendar]
 enabled = true
@@ -68,7 +68,7 @@ widget_order = [
     [desktop_widgets.widget.desktop-widget-0000000000000002]
     box_height = 112.0
     box_width = 304.0
-    cx = 240.00001525878906
+    cx = 240.00003051757812
     cy = 232.0
     output = "DP-2"
     placement_height = 2880.0
@@ -85,8 +85,8 @@ widget_order = [
     [desktop_widgets.widget.desktop-widget-0000000000000003]
     box_height = 128.0
     box_width = 304.0
-    cx = 1248.0
-    cy = 368.0
+    cx = 1248.0001220703125
+    cy = 368.00003051757812
     output = "DP-2"
     placement_height = 2880.0
     placement_width = 1620.0
@@ -100,8 +100,8 @@ widget_order = [
     [desktop_widgets.widget.desktop-widget-0000000000000004]
     box_height = 112.0
     box_width = 304.0
-    cx = 1248.0
-    cy = 208.0
+    cx = 1248.0001220703125
+    cy = 208.00001525878906
     output = "DP-2"
     placement_height = 2880.0
     placement_width = 1620.0
@@ -111,7 +111,7 @@ widget_order = [
     [desktop_widgets.widget.desktop-widget-0000000000000005]
     box_height = 112.0
     box_width = 296.0
-    cx = 244.00001525878906
+    cx = 244.00003051757812
     cy = 376.0
     output = "DP-2"
     placement_height = 2880.0
@@ -126,7 +126,7 @@ widget_order = [
     [desktop_widgets.widget.desktop-widget-0000000000000006]
     box_height = 120.0
     box_width = 288.0
-    cx = 244.00001525878906
+    cx = 244.00003051757812
     cy = 536.0
     output = "DP-2"
     placement_height = 2880.0
@@ -149,6 +149,8 @@ address = "Santo Domingo, Dominican Republic"
 
 [lockscreen]
 blurred_desktop = true
+dnd = true
+transition = [ "fade" ]
 
 [lockscreen_widgets]
 enabled = false
@@ -178,6 +180,8 @@ widget_order = [ "lockscreen-login-box@DP-2", "lockscreen-login-box@DP-1" ]
         show_keyboard_layout = true
         show_login_button = true
         show_media = true
+        show_media_controls = true
+        show_password_reveal = true
         show_session_buttons = true
         show_unlock_hint = true
         show_weather = true
@@ -185,7 +189,7 @@ widget_order = [ "lockscreen-login-box@DP-2", "lockscreen-login-box@DP-1" ]
     [lockscreen_widgets.widget."lockscreen-login-box@DP-2"]
     box_height = 196.0
     box_width = 810.0
-    cx = 720.00006103515625
+    cx = 720.0001220703125
     cy = 2437.0
     output = "DP-2"
     placement_height = 2880.0
@@ -200,6 +204,8 @@ widget_order = [ "lockscreen-login-box@DP-2", "lockscreen-login-box@DP-1" ]
         show_keyboard_layout = true
         show_login_button = true
         show_media = true
+        show_media_controls = true
+        show_password_reveal = true
         show_session_buttons = true
         show_unlock_hint = true
         show_weather = true
@@ -207,12 +213,8 @@ widget_order = [ "lockscreen-login-box@DP-2", "lockscreen-login-box@DP-1" ]
 [notification]
 colorize_icons = false
 
-[plugin_settings."yuta/meeting-bar"]
-hide_empty = true
-reminder_minutes = 7
-
 [plugins]
-enabled = [ "noctalia/translator", "hy4ri/herdr", "weinguyen/opencode-companion", "yuta/meeting-bar", "noctalia/timer" ]
+enabled = [ "noctalia/translator", "ayagmar/headroom", "weinguyen/opencode-companion", "noctalia/timer" ]
 
 [shell]
 avatar_path = "/home/mitra/profile.jpg"
@@ -228,10 +230,13 @@ settings_show_advanced = true
     show_app_actions = true
     show_app_origin_indicator = false
     show_session_button = false
-    track_usage = false
+    track_usage = true
 
         [shell.launcher.providers.session]
         global = true
+
+    [shell.panel]
+    control_center_placement = "floating"
 
     [shell.screenshot]
     show_cursor = true
@@ -256,7 +261,7 @@ transition = [ "fade" ]
 transition_on_startup = true
 
     [wallpaper.automation]
-    enabled = true
+    enabled = false
     interval_seconds = 5800
     pause_on_fullscreen = true
 
@@ -264,7 +269,7 @@ transition_on_startup = true
     path = "/home/mitra/Pictures/Wallpapers/milad-fakurian-E8Ufcyxz514-unsplash.jpg"
 
     [wallpaper.last]
-    path = "/home/mitra/Pictures/Wallpapers/richard-horvath-cPccYbPrF-A-unsplash.jpg"
+    path = "/home/mitra/Pictures/Wallpapers/milad-fakurian-E8Ufcyxz514-unsplash.jpg"
 
     [wallpaper.monitor.DP-1]
     directory = "/home/mitra/Pictures/Wallpapers/"
@@ -275,7 +280,7 @@ transition_on_startup = true
     directory_light = "/home/mitra/Pictures/Wallpapers/vertical"
 
     [wallpaper.monitors.DP-1]
-    path = "/home/mitra/Pictures/Wallpapers/richard-horvath-cPccYbPrF-A-unsplash.jpg"
+    path = "/home/mitra/Pictures/Wallpapers/milad-fakurian-E8Ufcyxz514-unsplash.jpg"
 
     [wallpaper.monitors.DP-2]
     path = "/home/mitra/Pictures/Wallpapers/milad-fakurian-E8Ufcyxz514-unsplash.jpg"
@@ -283,31 +288,33 @@ transition_on_startup = true
 [widget.active_window]
 colorize_icons = false
 
-[widget.bar]
-type = "hy4ri/herdr:bar"
-
-[widget.bar_2]
-type = "yuta/meeting-bar:bar"
+[widget.headroom]
+type = "ayagmar/headroom:usage"
 
 [widget.clock]
-format = "{:%A, %B %d at %-I:%M %p}"
+format = "{:%A, %b %d at %-I:%M %p}"
 
 [widget.cpu]
-enabled = false
+enabled = true
 show_value = true
 visualization = "none"
 
 [widget.media]
+hide_when_idle = true
 hide_when_no_media = true
-max_length = 320
+max_length = 280
 
 [widget.ram]
-enabled = false
+enabled = true
 show_value = true
 visualization = "none"
 
+[widget.spacer_monitor]
+length = 32
+type = "spacer"
+
 [widget.sysmon]
-enabled = false
+enabled = true
 stat = "gpu_usage"
 visualization = "none"
 
@@ -315,7 +322,7 @@ visualization = "none"
 colorize_icons = false
 
 [widget.temp]
-enabled = false
+enabled = true
 show_value = true
 visualization = "none"
 
