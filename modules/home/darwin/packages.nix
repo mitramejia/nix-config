@@ -1,6 +1,7 @@
 {
   lib,
   pkgs,
+  unstablePkgs,
   ...
 }: {
   home.packages = with pkgs; [
@@ -21,7 +22,8 @@
     terraform-ls
     tflint
     git-filter-repo
-    _1password-cli
+    # Stable lacks 1Password Environments (`op run --environment`, 2.41+).
+    unstablePkgs._1password-cli
     age
     gnupg
     libfido2

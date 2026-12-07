@@ -5,6 +5,7 @@
     ./neovim.nix
     ./neomutt.nix
     ./android.nix
+    ./opencode.nix
     ./packages.nix
     ./noctalia.nix
     ./noctalia-clipboard.nix
