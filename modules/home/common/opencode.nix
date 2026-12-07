@@ -60,6 +60,7 @@
       type = "remote";
       url = "https://aws-mcp.us-east-2.api.aws/mcp?oauth=initialize";
     }) "AWS MCP must use the OAuth endpoint without configured credentials.";
+  assert lib.assertMsg (mcpServers.gmail.url == mcp.catalog.gmail.url && mcpServers.gmail.oauth.client_id == "{env:GMAIL_MCP_CLIENT_ID}" && mcpServers.gmail.oauth.client_secret == "{env:GMAIL_MCP_CLIENT_SECRET}") "Gmail MCP must use Google's endpoint with environment-provided OAuth client credentials.";
   assert lib.assertMsg (mcpServers.github.oauth == false && mcpServers.github.headers.Authorization == "Bearer {env:GITHUB_PAT_TOKEN}" && mcpServers.context7.headers.CONTEXT7_API_KEY == "{env:CONTEXT7_API_KEY}") "MCP adapters must retain GitHub and Context7 authentication.";
   assert lib.assertMsg (builtins.all (servers: !(servers ? statsig) && !(servers ? sequential-thinking)) [mcp.catalog mcpServers]) "Removed MCP servers must remain absent from the catalog and adapters.";
     pkgs.runCommand "mcp-catalog-adapters" {} "mkdir -p $out";

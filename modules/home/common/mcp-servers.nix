@@ -9,6 +9,7 @@
     context7.url = "https://mcp.context7.com/mcp";
     aws.url = "https://aws-mcp.us-east-2.api.aws/mcp?oauth=initialize";
     hevy.url = "https://mcp.hevy.com/mcp";
+    gmail.url = "https://gmailmcp.googleapis.com/mcp/v1";
   };
 
   membership.opencode = [
@@ -21,5 +22,6 @@
     "context7"
     "aws"
     "hevy"
+    "gmail"
   ];
 }

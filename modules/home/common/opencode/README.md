@@ -120,6 +120,32 @@ over seeded ones. Seeded permissions use the V2 `permissions` ruleset. User
 `permission` objects are left alone, and OpenCode still reads them through its
 V1 normalizer.
 
+## Gmail MCP
+
+The `gmail` server uses Google's remote Gmail MCP endpoint
+(`https://gmailmcp.googleapis.com/mcp/v1`) and authenticates with a
+pre-registered OAuth client. Credentials come from the environment and never
+enter the repo.
+
+One-time setup in the Google account that owns the mailbox:
+
+1. Open <https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true>,
+   pick or create a project, and accept the API terms. This enables the Gmail
+   and Gmail MCP APIs.
+2. Use the Web application client it creates. Add the redirect URI
+   `http://127.0.0.1:19876/callback` and keep **Use this client for an
+   AI-powered agent** selected.
+3. Export the client ID and secret where your shell or secret manager loads
+   them, outside this repo:
+   `GMAIL_MCP_CLIENT_ID` and `GMAIL_MCP_CLIENT_SECRET`.
+4. Rebuild, open OpenCode, run `/mcps`, select `gmail`, and sign in. Check
+   with `opencode mcp list`.
+
+Scopes are read, compose, and modify (`gmail.readonly`, `gmail.compose`,
+`gmail.modify`). Filter management (`gmail.settings.basic`) is not requested.
+Sending mail stays with the account owner's review: the MCP server's own
+approval prompts apply.
+
 ## Local V2 plugins
 
 Home Manager supplies focused plugins under `plugins/`:
