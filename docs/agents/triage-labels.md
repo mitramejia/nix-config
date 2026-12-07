@@ -1,13 +1,13 @@
 # Triage Labels
 
-The skills speak in terms of five canonical triage roles. This file maps those roles to the actual label strings used in this repo's issue tracker.
+The skills speak in terms of five canonical triage roles. This file maps each role to the Linear status or label used in this repo's tracker.
 
-| Label in mattpocock/skills | Label in our tracker | Meaning |
+| Role in mattpocock/skills | In Linear | Meaning |
 | --- | --- | --- |
-| `needs-triage` | `needs-triage` | Maintainer needs to evaluate this issue |
-| `needs-info` | `needs-info` | Waiting on reporter for more information |
-| `ready-for-agent` | `ready-for-agent` | Fully specified, ready for an AFK agent |
-| `ready-for-human` | `ready-for-human` | Requires human implementation |
-| `wontfix` | `wontfix` | Will not be actioned |
+| `needs-triage` | `Backlog` status | Maintainer needs to evaluate this issue |
+| `needs-info` | `waiting` label | Waiting on someone else for more information; note who and when to follow up |
+| `ready-for-agent` | `ready-for-agent` label | Fully specified, ready for an AFK agent |
+| `ready-for-human` | `ready-for-human` label | Requires human implementation |
+| `wontfix` | `Canceled` status | Will not be actioned |
 
-When a skill mentions a role, use the corresponding label string from this table.
+When a skill mentions a role, apply the matching status or label from this table. Set statuses with `save_issue`'s `state`, and labels with `addLabels` and `removeLabels`. Linear label names use lowercase words joined by dashes.
