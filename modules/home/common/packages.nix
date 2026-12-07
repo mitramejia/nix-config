@@ -92,7 +92,6 @@ in {
       tack
       just
       docker-compose
-      lmstudio
       detekt
       gradle
       just-lsp
