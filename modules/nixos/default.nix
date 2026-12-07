@@ -22,6 +22,7 @@ in {
     ./thunar.nix
     ./steam.nix
     ./greetd.nix
+    ./yubikey.nix
     ./virtualisation.nix
     inputs.stylix.nixosModules.stylix
   ];
