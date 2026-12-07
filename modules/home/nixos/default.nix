@@ -34,11 +34,12 @@
   services.superwhisper = {
     enable = true;
     settings = {
-      # Push-to-talk is a plain Hyprland bind (hyprland/binds.nix); disable
-      # Superwhisper's own so both don't fire.
+      # Push-to-talk is a plain Hyprland bind (hyprland/binds.nix), so
+      # Superwhisper's own hold is off. It insists on keeping one recording
+      # shortcut, so park toggle on an otherwise unused chord.
       shortcuts = {
         hold = "none";
-        toggle = "none";
+        toggle = "Super+Shift+F12";
       };
       general.language = "auto";
     };
