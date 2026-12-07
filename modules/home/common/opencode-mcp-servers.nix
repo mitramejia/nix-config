@@ -5,7 +5,6 @@
     name: {
       type = "remote";
       url = catalog.${name}.url;
-      enabled = true;
     }
   );
 in rec {

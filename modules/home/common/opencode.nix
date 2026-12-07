@@ -59,7 +59,6 @@
     == {
       type = "remote";
       url = "https://aws-mcp.us-east-2.api.aws/mcp?oauth=initialize";
-      enabled = true;
     }) "AWS MCP must use the OAuth endpoint without configured credentials.";
   assert lib.assertMsg (mcpServers.github.oauth == false && mcpServers.github.headers.Authorization == "Bearer {env:GITHUB_PAT_TOKEN}" && mcpServers.context7.headers.CONTEXT7_API_KEY == "{env:CONTEXT7_API_KEY}") "MCP adapters must retain GitHub and Context7 authentication.";
   assert lib.assertMsg (builtins.all (servers: !(servers ? statsig) && !(servers ? sequential-thinking)) [mcp.catalog mcpServers]) "Removed MCP servers must remain absent from the catalog and adapters.";
@@ -74,17 +73,25 @@
   };
   platform = config.private.openCodeMutableConfigPlatform;
   openCodeSeed =
-    {
-      "$schema" = "https://opencode.ai/config.json";
-      default_agent = "planner";
-      model = "claude-agent/auto";
-      plugins = platform.opencode.plugins;
-      mcp = mcpServers;
-    }
-    // {
-      permission."*" = "allow";
-    }
-    // platform.opencode.seed;
+    lib.recursiveUpdate (
+      {
+        "$schema" = "https://opencode.ai/config.json";
+        default_agent = "planner";
+        model = "claude-agent/auto";
+        plugins = platform.opencode.plugins;
+        mcp.servers = mcpServers;
+      }
+      // {
+        permissions = [
+          {
+            action = "*";
+            resource = "*";
+            effect = "allow";
+          }
+        ];
+      }
+    )
+    platform.opencode.seed;
   mutableConfigIntent = [
     {
       name = "opencode.json";
@@ -210,7 +217,7 @@ in {
       }
       {
         assertion =
-          (builtins.elemAt mutableConfigIntent 0).seed.mcp
+          builtins.removeAttrs (builtins.elemAt mutableConfigIntent 0).seed.mcp.servers ["1password"]
           == mcpServers
           && (builtins.elemAt mutableConfigIntent 1).plugins == tuiPlugins ++ platform.tui.plugins;
         message = "OpenCode must retain shared MCP settings and the VimCode plugin.";
@@ -221,7 +228,8 @@ in {
     programs.opencode = {
       enable = true;
       package = opencodePackage;
-      enableMcpIntegration = true;
+      # The shared reconciler owns MCP config; HM's integration writes V1 flat entries.
+      enableMcpIntegration = false;
     };
     home.packages = [launcher];
 

@@ -110,6 +110,16 @@ selected agent until it is reselected or a new session is started. To validate
 before staging new files, use `path:.` flake references so evaluation includes
 untracked sources.
 
+## MCP config shape
+
+MCP servers are seeded under V2 `mcp.servers`; `mcp.timeout` holds defaults.
+Home Manager's MCP integration is off because it wrote V1 flat `mcp` entries.
+The reconciler upgrades legacy flat entries in place (`enabled: false` becomes
+`disabled: true`, camelCase OAuth keys become snake_case) and keeps user values
+over seeded ones. Seeded permissions use the V2 `permissions` ruleset. User
+`permission` objects are left alone, and OpenCode still reads them through its
+V1 normalizer.
+
 ## Local V2 plugins
 
 Home Manager supplies focused plugins under `plugins/`:
