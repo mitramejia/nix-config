@@ -14,6 +14,7 @@ in {
     ./nix-ld.nix
     ./nh.nix
     ./ollama.nix
+    ./llama-cpp.nix
     ./tailscale.nix
     ./boot.nix
     ./timezone.nix
