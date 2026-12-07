@@ -8,6 +8,7 @@
     expo.url = "https://mcp.expo.dev/mcp";
     context7.url = "https://mcp.context7.com/mcp";
     aws.url = "https://aws-mcp.us-east-2.api.aws/mcp?oauth=initialize";
+    hevy.url = "https://mcp.hevy.com/mcp";
   };
 
   membership.opencode = [
@@ -19,5 +20,6 @@
     "expo"
     "context7"
     "aws"
+    "hevy"
   ];
 }
