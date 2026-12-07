@@ -21,6 +21,7 @@
     ./zsh.nix
     ./superwhisper.nix
     ./decision-model-server.nix
+    ./unsloth.nix
   ];
 
   home.file."Pictures/Wallpapers" = {
