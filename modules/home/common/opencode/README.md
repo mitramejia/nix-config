@@ -130,26 +130,42 @@ enter the repo.
 One-time setup in the Google account that owns the mailbox:
 
 1. Open <https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true>,
-   pick or create a project, and accept the API terms. This enables the Gmail
-   and Gmail MCP APIs.
+   pick or create a project, and accept the API terms. This should enable the
+   Gmail and Gmail MCP APIs (check in step 5).
 2. Use the Web application client it creates. Add the redirect URI
    `http://127.0.0.1:19876/callback` and keep **Use this client for an
    AI-powered agent** selected.
 3. Store them as `GMAIL_MCP_CLIENT_ID` and `GMAIL_MCP_CLIENT_SECRET` in a
    1Password Environment (needs `op` 2.41+). Put its ID in `opEnvironmentId`
-   in `modules/home/common/opencode.nix`. The first time `oc` runs, it copies both values to `~/.config/opencode/gmail-mcp.env`
-   (mode 600) and loads them from there afterwards, so 1Password doesn't need
-   to be open. Without that file, `oc` asks 1Password to unlock (a YubiKey
-   touch with system authentication on); if that fails it starts without
-   Gmail. Delete the file to refetch after rotating the secret. Plain `opencode` doesn't get them, so export the
-   two variables yourself there.
+   in `modules/home/common/opencode.nix`. `oc` caches them with the GitHub
+   token; see [MCP secrets cache](#mcp-secrets-cache).
 4. Rebuild, open OpenCode, run `/mcps`, select `gmail`, and sign in. Check
    with `opencode mcp list`.
+5. Make sure the Gmail MCP API (`gmailmcp.googleapis.com`) is enabled in the
+   client's project. Step 1 doesn't always enable it; without it, Google
+   answers every authenticated request with HTTP 403.
 
 Scopes are read, compose, and modify (`gmail.readonly`, `gmail.compose`,
 `gmail.modify`). Filter management (`gmail.settings.basic`) is not requested.
 Sending mail stays with the account owner's review: the MCP server's own
 approval prompts apply.
+
+## MCP secrets cache
+
+`oc` reads MCP credentials from 1Password:
+
+- `GMAIL_MCP_CLIENT_ID` and `GMAIL_MCP_CLIENT_SECRET` from the Environment in
+  `opEnvironmentId`.
+- `GITHUB_PAT_TOKEN` from the item the 1Password GitHub shell plugin uses
+  (`op plugin init gh`), through `op plugin run -- gh auth token`.
+
+The first time `oc` runs, it writes whatever it could fetch to
+`~/.config/opencode/mcp-secrets.env` (mode 600) and loads them from there
+afterwards, so 1Password doesn't need to be open. Without that file, `oc` asks
+1Password to unlock (a YubiKey touch with system authentication on); anything
+it can't fetch is left out, and OpenCode starts without it. After rotating a
+secret in 1Password, delete the file; the next `oc` fetches the new values.
+Plain `opencode` doesn't get them, so export the variables yourself there.
 
 ## Local V2 plugins
 
@@ -162,7 +178,8 @@ Home Manager supplies focused plugins under `plugins/`:
 - `browserstack-env.ts`: registers a replayable `ctx.mcp.transform` that sets
   only BrowserStack's `disabled` flag when either process credential is absent.
   Both credentials leave the server's existing settings untouched.
-- `github-gh-auth.ts`: when `GITHUB_PAT_TOKEN` is absent, uses
+- `github-gh-auth.ts`: when `GITHUB_PAT_TOKEN` is absent (plain `opencode`, or
+  no PAT in 1Password), uses
   `gh auth token --hostname github.com` in memory for the managed GitHub server's
   empty Bearer header. Explicit credentials, custom URLs/authorization, OAuth
   settings and disabled servers are unchanged. Missing/failed `gh` leaves
