@@ -10,6 +10,7 @@
     aws.url = "https://aws-mcp.us-east-2.api.aws/mcp?oauth=initialize";
     hevy.url = "https://mcp.hevy.com/mcp";
     gmail.url = "https://gmailmcp.googleapis.com/mcp/v1";
+    tax.url = "https://tax-mcp.bookeeping.ai/mcp";
   };
 
   membership.opencode = [
@@ -23,5 +24,6 @@
     "aws"
     "hevy"
     "gmail"
+    "tax"
   ];
 }
