@@ -44,10 +44,30 @@
       export HEADROOM_NO_CCR_RESPONSE_HANDLING=1
       ${lib.optionalString (opEnvironmentId != "") ''
         # Gmail MCP OAuth client credentials (GMAIL_MCP_CLIENT_ID and
-        # GMAIL_MCP_CLIENT_SECRET) live in a 1Password Environment; op run
-        # injects them for this process only. Without op, run unchanged.
-        if command -v op >/dev/null 2>&1; then
-          exec op run --environment ${opEnvironmentId} -- headroom wrap opencode --port 18788 -- "$@"
+        # GMAIL_MCP_CLIENT_SECRET) live in a 1Password Environment. Copy them
+        # once into a private cache so oc never needs 1Password afterwards.
+        # Only a missing cache triggers op, which may ask to unlock 1Password;
+        # if that fails, oc starts without Gmail.
+        gmail_env="''${XDG_CONFIG_HOME:-$HOME/.config}/opencode/gmail-mcp.env"
+        if [ ! -s "$gmail_env" ] && command -v op >/dev/null 2>&1; then
+          mkdir -p "$(dirname "$gmail_env")"
+          gmail_tmp="$(umask 077 && mktemp "$gmail_env.XXXXXX")"
+          # shellcheck disable=SC2016
+          if op run --environment ${opEnvironmentId} --no-masking -- bash -c '
+            [ -n "''${GMAIL_MCP_CLIENT_ID:-}" ] && [ -n "''${GMAIL_MCP_CLIENT_SECRET:-}" ] &&
+              printf "GMAIL_MCP_CLIENT_ID=%q\nGMAIL_MCP_CLIENT_SECRET=%q\n" \
+                "$GMAIL_MCP_CLIENT_ID" "$GMAIL_MCP_CLIENT_SECRET"
+          ' >"$gmail_tmp" 2>/dev/null; then
+            mv "$gmail_tmp" "$gmail_env"
+          else
+            rm -f "$gmail_tmp"
+          fi
+        fi
+        if [ -s "$gmail_env" ]; then
+          set -a
+          # shellcheck source=/dev/null
+          . "$gmail_env"
+          set +a
         fi
       ''}      exec headroom wrap opencode --port 18788 -- "$@"
     '';
