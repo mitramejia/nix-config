@@ -1,4 +1,5 @@
 {
+  host,
   hyprlandPkgs,
   inputs,
   pkgs,
@@ -6,8 +7,19 @@
   ...
 }: {
   programs = {
-    _1password.enable = true;
-    _1password-gui.enable = true;
+    _1password = {
+      enable = true;
+      # Stable's 2.34 lacks 1Password Environments (`op run --environment`, 2.41+).
+      package = unstablePkgs._1password-cli;
+    };
+    _1password-gui = {
+      enable = true;
+      # Stable's 8.12.21 lacks the bundled `1password-mcp` server (8.12.48+).
+      package = unstablePkgs._1password-gui;
+      # Lets the app use polkit (password or YubiKey touch) to unlock, and
+      # connects the op CLI to the desktop app.
+      polkitPolicyOwners = [host.username];
+    };
     neovim = {
       enable = true;
       defaultEditor = true;

@@ -22,6 +22,21 @@ const pluginsOf = (config) => {
   return current;
 };
 
+// V1 spelled these oauth keys in camelCase, and enabled:false became a
+// disabled flag; V2 uses snake_case oauth keys and `disabled`.
+const legacyOAuthKeys = {clientId: "client_id", clientSecret: "client_secret", callbackPort: "callback_port", redirectUri: "redirect_uri"};
+const upgradeLegacyTimeout = (timeout) => typeof timeout === "number" ? {startup: timeout, catalog: timeout, execution: timeout} : timeout;
+const upgradeLegacyServer = (server) => {
+  if (typeof server !== "object" || server === null || Array.isArray(server)) return server;
+  const {enabled, timeout, oauth, ...rest} = server;
+  if (enabled === false) rest.disabled = true;
+  if (timeout !== undefined) rest.timeout = upgradeLegacyTimeout(timeout);
+  if (oauth && typeof oauth === "object") {
+    rest.oauth = Object.fromEntries(Object.entries(oauth).map(([key, value]) => [legacyOAuthKeys[key] ?? key, value]));
+  }
+  return rest;
+};
+
 for (const entry of intent) {
   const configPath = path.join(configDir, entry.name);
   let stats;
@@ -89,9 +104,6 @@ for (const entry of intent) {
   const removed = new Set(entry.removePlugins ?? []);
   const replacedPrefixes = entry.replacePluginPrefixes ?? [];
   const isReplaced = (plugin) => replacedPrefixes.some((prefix) => nameOf(plugin)?.replace(/^-/, "").startsWith(prefix));
-  const currentMcp = config.mcp ?? {};
-  const desiredMcp = entry.seed.mcp ?? {};
-
   const present = new Set();
   const retained = current.map((plugin) => {
     if (!isReplaced(plugin)) return plugin;
@@ -109,17 +121,18 @@ for (const entry of intent) {
     return true;
   });
   config.plugins = [...retained, ...entry.plugins.filter((plugin) => !present.has(nameOf(plugin)))];
-  if (entry.seed.mcp) config.mcp = {...desiredMcp, ...currentMcp};
-  for (const [name, server] of Object.entries(desiredMcp)) {
-    if (server.type === "local" && currentMcp[name]?.type == null) {
-      config.mcp[name] = {...server, ...currentMcp[name]};
+  // V2 keeps servers under mcp.servers and defaults under mcp.timeout. Legacy
+  // V1 flat entries are upgraded in place; user values win over seeded ones.
+  if (entry.seed.mcp || config.mcp) {
+    const {timeout: mcpTimeout, servers: nativeServers, ...legacyServers} = config.mcp ?? {};
+    const servers = {};
+    for (const [name, server] of Object.entries(legacyServers)) servers[name] = upgradeLegacyServer(server);
+    Object.assign(servers, nativeServers ?? {});
+    for (const [name, server] of Object.entries(entry.seed.mcp?.servers ?? {})) {
+      if (!(name in servers)) servers[name] = server;
     }
-  }
-  // Remove retired servers from both V1 and V2 shapes without touching
-  // other servers, MCP preferences, or their authentication settings.
-  for (const name of entry.removeMcpServers ?? []) {
-    if (config.mcp) delete config.mcp[name];
-    if (config.mcp?.servers) delete config.mcp.servers[name];
+    for (const name of entry.removeMcpServers ?? []) delete servers[name];
+    config.mcp = {...(mcpTimeout === undefined ? {} : {timeout: upgradeLegacyTimeout(mcpTimeout)}), servers};
   }
   fs.mkdirSync(configDir, {recursive: true});
   write(configPath, config);

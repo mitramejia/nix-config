@@ -29,6 +29,7 @@
             statsig: {type: "remote", url: "https://retired.example"},
             "sequential-thinking": {command: ["user-command"]},
             "user-server": {type: "remote", url: "https://user.example"},
+            "legacy-off": {type: "remote", url: "https://off.example", enabled: false, oauth: {clientId: "id", redirectUri: "http://127.0.0.1:19876/callback"}},
             timeout: {startup: 45000},
             servers: {
               statsig: {type: "remote", url: "https://retired.example"},
@@ -82,16 +83,19 @@
          assert.deepEqual(opencode.plugins.find((p) => p.package === "object-plugin@1"), {package: "object-plugin@1", options: {keep: true}});
          assert(!("plugin" in opencode));
          for (const plugin of intent[0].plugins) assert(opencode.plugins.includes(plugin));
-        assert.equal(opencode.mcp.github.url, "https://user.example/mcp");
-        assert.deepEqual(opencode.mcp["user-server"], {type: "remote", url: "https://user.example"});
-         for (const name of intent[0].removeMcpServers) {
-           assert(!(name in opencode.mcp));
-           assert(!(name in opencode.mcp.servers));
-           assert(!(name in intent[0].seed.mcp));
-         }
-         assert.deepEqual(opencode.mcp.timeout, {startup: 45000});
-         assert.deepEqual(opencode.mcp.servers, {"user-server": {type: "remote", url: "https://user.example", headers: {Authorization: "keep"}}});
-        assert.deepEqual(opencode.mcp.figma, intent[0].seed.mcp.figma);
+        // Legacy V1 flat entries move under mcp.servers; native V2 entries win.
+        assert.deepEqual(Object.keys(opencode.mcp).sort(), ["servers", "timeout"]);
+        assert.deepEqual(opencode.mcp.timeout, {startup: 45000});
+        assert.equal(opencode.mcp.servers.github.url, "https://user.example/mcp");
+        assert.deepEqual(opencode.mcp.servers["user-server"], {type: "remote", url: "https://user.example", headers: {Authorization: "keep"}});
+        assert.deepEqual(opencode.mcp.servers["legacy-off"], {type: "remote", url: "https://off.example", disabled: true, oauth: {client_id: "id", redirect_uri: "http://127.0.0.1:19876/callback"}});
+        for (const name of intent[0].removeMcpServers) {
+          assert(!(name in opencode.mcp.servers));
+          assert(!(name in intent[0].seed.mcp.servers));
+        }
+        assert.deepEqual(opencode.mcp.servers.figma, intent[0].seed.mcp.servers.figma);
+        assert.deepEqual(intent[0].seed.permissions, [{action: "*", resource: "*", effect: "allow"}]);
+        assert(!("permission" in intent[0].seed));
          assert.equal(tui.keybinds.leader, "comma");
          assert.equal(tui.keybinds["session.new"], "ctrl+n");
          assert.equal(tui.keybinds["input.move.left"], "ctrl+h");

@@ -53,11 +53,11 @@ Guidance for automated agents working in this Nix config. Keep changes small, de
 
 ### Issue tracker
 
-Issues for this repo are tracked in the Multica Nix Config project. See `docs/agents/issue-tracker.md`.
+Issues for this repo are tracked in the Linear Nix Config project. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-The default five canonical triage labels are used. See `docs/agents/triage-labels.md`.
+The five canonical triage roles map to Linear statuses and labels. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 

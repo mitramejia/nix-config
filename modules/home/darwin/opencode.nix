@@ -9,7 +9,6 @@ in {
   private.openCodeMutableConfigPlatform = {
     opencode = {
       seed = {
-        permission = "allow";
         providers = lib.optionalAttrs enabled {
           # Started on demand, outside Home Manager. Neither server reports
           # models in a form OpenCode discovers, so add model IDs to these
@@ -39,8 +38,14 @@ in {
       assertion = let
         intent = config.private.openCodeMutableConfigIntent;
       in
-        (builtins.elemAt intent 0).seed.permission
-        == "allow"
+        (builtins.elemAt intent 0).seed.permissions
+        == [
+          {
+            action = "*";
+            resource = "*";
+            effect = "allow";
+          }
+        ]
         && (builtins.elemAt intent 1).seed.keybinds.leader == "ctrl+x";
       message = "Darwin OpenCode policy must retain its permission and CLI settings.";
     }

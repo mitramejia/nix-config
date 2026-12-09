@@ -18,6 +18,7 @@
     virtualbox
     trimage
 
+    nautilus
     obsidian
     gimp
     pinta

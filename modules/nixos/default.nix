@@ -14,6 +14,7 @@ in {
     ./nix-ld.nix
     ./nh.nix
     ./ollama.nix
+    ./llama-cpp.nix
     ./tailscale.nix
     ./boot.nix
     ./timezone.nix
@@ -21,6 +22,7 @@ in {
     ./thunar.nix
     ./steam.nix
     ./greetd.nix
+    ./yubikey.nix
     ./virtualisation.nix
     inputs.stylix.nixosModules.stylix
   ];
