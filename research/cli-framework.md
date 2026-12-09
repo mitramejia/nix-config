@@ -4,7 +4,7 @@ Research for [MIT-128](https://linear.app/mitra-mejia/issue/MIT-128) (Model Rout
 
 **Question:** which framework should `packages/cli` use to meet the agent-friendly contract in [Backend seam](https://linear.app/mitra-mejia/issue/MIT-112) with the least machinery: oclif, `effect/cli` (Effect 4), or a small parser (citty or commander)?
 
-**Verdict: use `effect/cli` from the exact-pinned Effect 4.2.1, with commander 15 as the named fallback.** Effect's CLI is the only option where the framework itself gives structured suggestions, a presenter that keeps stdout clean, and no ANSI on a pipe. It adds no dependency beyond the Effect that the core already needs. The main risk is that every `effect/cli` declaration is marked `@stability unstable`. See [Verdict](#4-verdict).
+**Verdict: use `effect/cli` from the exact-pinned Effect 4.2.1.** Effect's CLI is the only option where the framework itself gives structured suggestions, a presenter that keeps stdout clean, and no ANSI on a pipe. It adds no dependency beyond the Effect that the core already needs. The main risk is that every `effect/cli` declaration is marked `@stability unstable`. See [Verdict](#4-verdict).
 
 ## 1. What was checked
 
@@ -59,8 +59,6 @@ Risks to accept:
 
 - The `effect/cli` API is `@stability unstable`. Pin the exact version and keep the host glue in one file, so a rewrite touches only that file.
 - Effect's startup and bundle size are larger than citty's. The measured demo was still 23 ms.
-
-Fallback: **commander 15** if `effect/cli` churns before v1 of the CLI. Commander has the same behavior as far as tested (suggestions, `exitOverride`, `configureOutput`). Its suggestions come only as message text, so the envelope would parse them out of the string.
 
 Not recommended: oclif (no flag suggestions in core, JSON error dump needs an override, and bundling needs a manifest). citty (no error hook, colored output on a pipe, unknown flags ignored).
 
