@@ -1,6 +1,7 @@
 {
   host,
   inputs,
+  lib,
   ...
 }: {
   imports = [
@@ -13,6 +14,13 @@
 
   # Determinate Nix owns the Nix installation and daemon on this host.
   nix.enable = false;
+
+  # Keep the Mac from sleeping while on AC power so Rex stays reachable remotely.
+  # nix-darwin's power.sleep has no per-power-source option, so pmset -c is used.
+  # Battery (-b) behavior is untouched.
+  system.activationScripts.postActivation.text = lib.mkAfter ''
+    /usr/bin/pmset -c sleep 0 disksleep 0
+  '';
 
   security.pam.services.sudo_local = {
     touchIdAuth = true;
