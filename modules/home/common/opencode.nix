@@ -108,6 +108,7 @@
     name = "system";
     mode = "system";
   };
+  cliTabs = {mode = "off";};
   platform = config.private.openCodeMutableConfigPlatform;
   openCodeSeed =
     lib.recursiveUpdate (
@@ -140,7 +141,10 @@
     }
     {
       name = "cli.json";
-      forceKeys = {theme = cliTheme;};
+      forceKeys = {
+        theme = cliTheme;
+        tabs = cliTabs;
+      };
       plugins = tuiPlugins ++ platform.tui.plugins;
       removePlugins = ["@leohenon/opencode-vim-plugin"];
       replacePluginPrefixes = ["vimcode@git+https://github.com/oribarilan/vimcode.git"];
@@ -148,6 +152,7 @@
         {
           "$schema" = "https://opencode.ai/v2/cli.json";
           theme = cliTheme;
+          tabs = cliTabs;
           plugins = tuiPlugins ++ platform.tui.plugins;
         }
         // platform.tui.seed;
