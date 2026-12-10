@@ -32,7 +32,7 @@ in {
     networkmanager.plugins = [pkgs.networkmanager-openvpn];
     timeServers = options.networking.timeServers.default ++ ["pool.ntp.org"];
     firewall = {
-      enable = false;
+      enable = true;
       allowedTCPPorts = [80 8081 8082 8080 8083 3000 5000 8000];
     };
   };
@@ -58,7 +58,10 @@ in {
     libinput.enable = true;
     fstrim.enable = true;
     gvfs.enable = true;
-    openssh.enable = true;
+    # No inbound SSH to this desktop. No authorized_keys was ever set up, so
+    # password auth on port 22 was the only way in. This is the sshd daemon
+    # only: the ssh client and the git-over-SSH keys in ~/.ssh still work.
+    openssh.enable = false;
     usbmuxd.enable = true;
     flatpak = {
       enable = true;
