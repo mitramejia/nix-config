@@ -31,6 +31,9 @@
       export PNPM_HOME=~/.pnpm-packages
       export PATH="$HOME/.local/bin:$HOME/.pyenv/versions/3.12.7/bin/:$PATH"
       export PATH="$HOME/Library/Android/sdk/platform-tools:$PATH"
+      # rex ships inside the Rex app's server. Versions/Current follows app updates.
+      rex_bin_dir="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
+      if [ -x "$rex_bin_dir/rex" ]; then export PATH="$rex_bin_dir:$PATH"; fi
       export HISTIGNORE="pwd:ls:cd"
 
       export ALTERNATE_EDITOR=""
