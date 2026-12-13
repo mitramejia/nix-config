@@ -16,7 +16,13 @@
   security.pam.u2f = {
     enable = false;
     control = "sufficient";
-    settings.cue = true;
+    settings = {
+      cue = true;
+      # Always demand a physical touch. Without this the per-credential
+      # presence flag in the key file decides, so a credential registered
+      # without it would authenticate from mere key presence.
+      userpresence = 1;
+    };
   };
 
   security.pam.services = {

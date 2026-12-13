@@ -23,6 +23,9 @@
     };
     # Bootloader.
     loader.systemd-boot.enable = true;
+    # Drop the boot menu's kernel command-line editor. It otherwise lets anyone
+    # at the keyboard append `init=/bin/sh` and boot straight into a root shell.
+    loader.systemd-boot.editor = false;
     loader.efi.canTouchEfiVariables = true;
     # Make /tmp a tmpfs
     tmp = {
