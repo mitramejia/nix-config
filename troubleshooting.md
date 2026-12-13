@@ -282,3 +282,45 @@ and must stay:
 rm -rf ~/.local/state/noctalia/plugins/sources \
        ~/.local/state/noctalia/plugins/materialized
 ```
+||||||| parent of 8b35447 (fix(pam): always require a YubiKey touch)
+
+## Pending: move the U2F credential file to /etc
+
+### Goal
+
+`pam_u2f` currently reads the credential file from its default location,
+`~/.config/Yubico/u2f_keys`. That path is writable by the user it authenticates,
+so anyone who gets code execution as that user can append their own credential
+and then pass the YubiKey check for `sudo` and `polkit-1`. Moving the file to a
+root-owned `/etc/u2f_keys` removes that self-escalation path.
+
+### The one-time copy must happen first
+
+`modules/nixos/yubikey.nix` leaves `authfile` unset on purpose. Setting it before
+the file exists would silently stop YubiKey `sudo` from working, so copy the
+existing registration as root first:
+
+```sh
+sudo install -o root -g root -m 0444 ~/.config/Yubico/u2f_keys /etc/u2f_keys
+sudo cat /etc/u2f_keys | cut -d: -f1   # should print the username
+```
+
+Only then add the option to `security.pam.u2f` in `modules/nixos/yubikey.nix`:
+
+```nix
+security.pam.u2f.settings.authfile = "/etc/u2f_keys";
+```
+
+Switch, then confirm a `sudo` in a fresh terminal still cues for a touch. Keep
+the old file around until that passes, and re-run `pamu2fcfg` into
+`/etc/u2f_keys` as root whenever a key is added or replaced.
+
+### Failure mode if the file is missing
+
+`control = "sufficient"` means `pam_u2f` failing is not fatal: PAM falls through
+to the password prompt, so a missing or unreadable `/etc/u2f_keys` costs the
+YubiKey shortcut, not access to the machine.
+
+Do not commit the credential file or its contents. It is a public key and a key
+handle rather than a secret, but it identifies the hardware token and does not
+belong in this repository.
