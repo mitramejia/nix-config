@@ -7,7 +7,12 @@ Home Manager starts it at login with a hash-pinned snapshot and a nixpkgs
 Python environment: on NixOS a systemd user service
 (`modules/home/nixos/decision-model-server.nix`) runs it on CPU, and on macOS a
 launchd agent (`modules/home/darwin/decision-model-server.nix`) runs it on MPS
-with CPU fallback. It never changes OpenCode's model. The only
+with CPU fallback. Both start through `service.nix`, which mints the bearer key
+in `$XDG_STATE_HOME/decision-model-server/api-key` (0600, 256 bits of kernel
+randomness) if it is absent and passes the path to the launcher; the model
+router client reads the same file. The key is generated at runtime, so no unit,
+store path or file in this repository carries it. It never changes OpenCode's
+model. The only
 implementation today is the D3 adapter in `d3_adapter.py`; the neutral command
 is not a general model selector. Provision the
 reviewed `vllm-sr/d3-lite` snapshot at revision
