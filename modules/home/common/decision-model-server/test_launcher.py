@@ -60,6 +60,7 @@ class LauncherTests(unittest.TestCase):
             return object()
         def serve(model, host, port, api_key=None):
             self.assertEqual(host, "127.0.0.1")
+            self.assertEqual(api_key, "test-key")
             if bind_error:
                 raise bind_error
             return HTTP()
@@ -67,7 +68,8 @@ class LauncherTests(unittest.TestCase):
             from pathlib import Path
             Path(root, "d3_server.py").touch()
             Path(root, "MODEL_MANIFEST.json").touch()
-            with patch.object(launcher, "verify_snapshot"), patch.object(launcher, "load_model", side_effect=load), \
+            with patch.dict("os.environ", {config.API_KEY_ENV: "test-key"}), \
+                 patch.object(launcher, "verify_snapshot"), patch.object(launcher, "load_model", side_effect=load), \
                  patch.dict("sys.modules", {"torch": torch(mps=True)}), \
                  patch.object(launcher.importlib, "import_module", return_value=types.SimpleNamespace(serve=serve)), \
                  contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()):
@@ -113,13 +115,68 @@ class LauncherTests(unittest.TestCase):
                 from pathlib import Path
                 Path(root, "d3_server.py").touch()
                 Path(root, "MODEL_MANIFEST.json").touch()
-                with patch.object(launcher, "verify_snapshot"), \
+                with patch.dict("os.environ", {config.API_KEY_ENV: "test-key"}), \
+                     patch.object(launcher, "verify_snapshot"), \
                      patch.dict("sys.modules", {"torch": torch(mps=True)}), \
                      patch.object(launcher.importlib, "import_module", return_value=server), \
                      contextlib.redirect_stderr(io.StringIO()), self.assertRaises(ValueError):
                     launcher.main(["--snapshot", root])
                 server.serve.assert_not_called()
                 server.D3.from_pretrained.assert_called_once()
+
+
+class ApiKeyTests(unittest.TestCase):
+    """The upstream server answers every request when api_key is None."""
+
+    def start(self, args, environ):
+        with tempfile.TemporaryDirectory() as root:
+            from pathlib import Path
+            Path(root, "d3_server.py").touch()
+            Path(root, "MODEL_MANIFEST.json").touch()
+            key_file = Path(root, "api-key")
+            key_file.write_text("  file-key\n", encoding="utf-8")
+            key_file.chmod(0o600)
+            http = unittest.mock.Mock(server_address=("127.0.0.1", config.DEFAULT_PORT))
+            server = types.SimpleNamespace(serve=unittest.mock.Mock(return_value=http))
+            load = unittest.mock.Mock(return_value=object())
+            with patch.dict("os.environ", environ, clear=False), \
+                 patch.object(launcher, "verify_snapshot"), \
+                 patch.object(launcher, "load_model", load), \
+                 patch.dict("sys.modules", {"torch": torch(mps=True)}), \
+                 patch.object(launcher.importlib, "import_module", return_value=server), \
+                 contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    launcher.main(["--snapshot", root, *[str(key_file) if arg is None else arg for arg in args]])
+                finally:
+                    self.serve, self.load, self.stderr = server.serve, load, err.getvalue()
+
+    def test_key_file_is_read_and_stripped(self):
+        self.start(["--api-key-file", None], {config.API_KEY_ENV: ""})
+        self.serve.assert_called_once_with(unittest.mock.ANY, "127.0.0.1", config.DEFAULT_PORT, api_key="file-key")
+
+    def test_missing_key_fails_before_loading_the_model(self):
+        for environ in ({config.API_KEY_ENV: ""}, {config.API_KEY_ENV: "   "}):
+            with self.subTest(environ=environ), self.assertRaises(SystemExit) as exit:
+                self.start([], environ)
+            self.assertEqual(exit.exception.code, 2)
+            self.assertIn("no API key", self.stderr)
+            self.load.assert_not_called()
+            self.serve.assert_not_called()
+
+    def test_unauthenticated_requires_an_explicit_flag(self):
+        self.start(["--allow-unauthenticated"], {config.API_KEY_ENV: ""})
+        self.serve.assert_called_once_with(unittest.mock.ANY, "127.0.0.1", config.DEFAULT_PORT, api_key=None)
+        self.assertIn("without authentication", self.stderr)
+
+    def test_empty_key_file_fails(self):
+        with tempfile.TemporaryDirectory() as root:
+            from pathlib import Path
+            empty = Path(root, "empty")
+            empty.touch()
+            with self.assertRaises(SystemExit):
+                self.start(["--api-key-file", str(empty)], {config.API_KEY_ENV: ""})
+            self.assertIn("is empty", self.stderr)
+            self.serve.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -36,7 +36,7 @@ For example:
 
 ```sh
 D3_PYTHON=/path/to/d3-venv/bin/python decision-model-server \
-  --snapshot /path/to/reviewed-snapshot
+  --snapshot /path/to/reviewed-snapshot --api-key-file /path/to/api-key
 # Diagnose GPU compatibility without CPU fallback:
 D3_PYTHON=/path/to/d3-venv/bin/python decision-model-server \
   --snapshot /path/to/reviewed-snapshot --strict-gpu
@@ -51,9 +51,10 @@ CPU, and logs the choice. CUDA numbering follows PyTorch visibility settings;
 Server defaults live in `config.py`: automatic device selection, port 18791,
 and non-strict GPU operation. `--snapshot` is required; `--device`, `--port`
 and `--strict-gpu` override those defaults. `D3_PYTHON` selects the provisioned
-interpreter in the shell launcher, and `DECISION_API_KEY` supplies an optional
-runtime secret (never put its value in config). Clients must configure a
-matching port and model identity.
+interpreter in the shell launcher. A bearer key is required: `--api-key-file`
+names a file holding it, otherwise `DECISION_API_KEY` supplies it (never put
+either value in config). Clients must configure a matching port, key and model
+identity.
 Loopback binding, offline environment settings, snapshot pins and verification,
 and the response contract are security/protocol invariants, not tunable defaults.
 The launcher loads and runs a small text inference before binding. Recognized
@@ -74,9 +75,13 @@ The command uses full upstream manifest verification and checks pinned source
 and manifest hashes before importing. Independently review provenance and all
 executable code: these checks and offline environment variables are not a
 sandbox. For strong offline guarantees use network isolation. The server binds
-only `127.0.0.1` (default port 18791, override with `--port`); it is open to
-local clients unless `DECISION_API_KEY` is set. Prompts sent to the server are
-plaintext on loopback.
+only `127.0.0.1` (default port 18791, override with `--port`) and requires a
+bearer key: the launcher refuses to start without one, because upstream answers
+every request when no key is configured, including requests a web page in the
+owner's browser makes to loopback. `GET /v1/models` and `POST /v1/systemone`
+then need `Authorization: Bearer <key>`; `/health` stays open for probes.
+`--allow-unauthenticated` serves openly for manual development only and logs
+that it did. Prompts sent to the server are plaintext on loopback.
 
 Offline tests: `python3 -m unittest discover -s modules/home/common/decision-model-server -v`.
 They mock device availability and failures; they do not prove GPU inference.
