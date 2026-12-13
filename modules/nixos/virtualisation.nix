@@ -15,7 +15,9 @@
         enable = true;
         # Exports DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock from
         # /etc/set-environment. Only bash-family login shells read that, via
-        # /etc/profile, so home/nixos/docker.nix repeats it for zsh.
+        # /etc/profile, so home/nixos/docker.nix re-exports it in two layers:
+        # `systemd.user.sessionVariables` for anything the graphical session
+        # launches, and ~/.zshenv as a fallback for shells.
         setSocketVariable = true;
       };
 

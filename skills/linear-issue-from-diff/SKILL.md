@@ -34,7 +34,7 @@ This returns:
 
 If there are no staged and no unstaged files, ask the user if they still want a generic issue before creating anything.
 
-The diff blocks exclude secret-prone paths (`*.env*`, `*secrets*`, `*credentials*`, `*.pem`, `*.key`, `*.p12`, `*.keystore`), so such a file can appear in the file list and diffstat with no content shown. Describe those changes from the path and the user's intent; never paste their contents into the issue.
+The diff blocks exclude secret-prone paths (`*.env*`, `*secrets*`, `*credentials*`, `*.pem`, `*.key`, `*.p12`, `*.keystore`, `*.p8`, `*.jks`, `*.pfx`, `*.mobileprovision`, `*id_rsa*`, `*id_ed25519*`), so such a file can appear in the file list and diffstat with no content shown. Describe those changes from the path and the user's intent; never paste their contents into the issue.
 
 ### 2) Draft the issue content
 Create:

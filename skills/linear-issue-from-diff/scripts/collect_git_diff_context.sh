@@ -16,6 +16,12 @@ SECRET_EXCLUDES=(
   ':(top,exclude)*.key'
   ':(top,exclude)*.p12'
   ':(top,exclude)*.keystore'
+  ':(top,exclude)*.p8'
+  ':(top,exclude)*.jks'
+  ':(top,exclude)*.pfx'
+  ':(top,exclude)*.mobileprovision'
+  ':(top,exclude)*id_rsa*'
+  ':(top,exclude)*id_ed25519*'
 )
 
 if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
