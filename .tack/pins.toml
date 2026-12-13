@@ -103,10 +103,6 @@ group = "homebrew"
 url = "github:nixos/nixpkgs/nixos-26.05"
 group = "core"
 
-[inputs.nixpkgs-kernel]
-url = "github:nixos/nixpkgs/c67afa6adaf99e9b3af8f3432e6c084ffdfc252d"
-group = "core"
-
 [inputs.nixpkgs-unstable]
 url = "github:nixos/nixpkgs/nixpkgs-unstable"
 group = "core"

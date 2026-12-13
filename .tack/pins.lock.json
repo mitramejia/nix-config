@@ -19,7 +19,6 @@
     "nix-flatpak": "github:gmodena/nix-flatpak",
     "nix-homebrew": "github:zhaofengli-wip/nix-homebrew",
     "nixpkgs": "github:nixos/nixpkgs/nixos-26.05",
-    "nixpkgs-kernel": "github:nixos/nixpkgs/c67afa6adaf99e9b3af8f3432e6c084ffdfc252d",
     "nixpkgs-unstable": "github:nixos/nixpkgs/nixpkgs-unstable",
     "nixvim": "github:nix-community/nixvim/nixos-26.05",
     "noctalia": "github:noctalia-dev/noctalia-shell",
@@ -234,14 +233,6 @@
     "narHash": "sha256-OLXAYm7X3o5DT6GcQrD/RzZ5EzR1gPrAja/KVTvVoYI=",
     "lastModified": 1796497007,
     "public": true
-  },
-  "nixpkgs-kernel": {
-    "type": "github",
-    "owner": "nixos",
-    "repo": "nixpkgs",
-    "rev": "c67afa6adaf99e9b3af8f3432e6c084ffdfc252d",
-    "narHash": "sha256-vprr+sa3zgg4XYrjl++/Zn/gHXrYkeyBERCDMB9hYOE=",
-    "lastModified": 1779649799
   },
   "nixpkgs-unstable": {
     "type": "github",

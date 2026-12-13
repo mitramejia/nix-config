@@ -65,10 +65,6 @@
         inherit (host) system;
         config.allowUnfree = true;
       };
-      kernelPkgs = import inputs.nixpkgs-kernel {
-        inherit (host) system;
-        config.allowUnfree = true;
-      };
       unstablePkgs = mkUnstablePkgs host.system;
       hyprlandPkgs = import ./flake/hyprland-packages.nix {inherit inputs host pkgs;};
     in
@@ -78,7 +74,6 @@
           inherit
             inputs
             host
-            kernelPkgs
             hyprlandPkgs
             unstablePkgs
             ;
