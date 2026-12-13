@@ -31,10 +31,10 @@ in {
     networkmanager.enable = true;
     networkmanager.plugins = [pkgs.networkmanager-openvpn];
     timeServers = options.networking.timeServers.default ++ ["pool.ntp.org"];
-    firewall = {
-      enable = true;
-      allowedTCPPorts = [80 8081 8082 8080 8083 3000 5000 8000];
-    };
+    # No TCP ports are opened to the LAN or WAN. Dev servers are reached over
+    # the tailnet, whose interface is trusted in tailscale.nix, and Avahi opens
+    # its own mDNS port through `services.avahi.openFirewall`.
+    firewall.enable = true;
   };
 
   nixpkgs.config.allowUnfree = true;
