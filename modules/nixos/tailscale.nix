@@ -15,6 +15,7 @@
   # Tailscale authenticates peers and applies its ACLs before a packet reaches
   # this host, so the tailnet interface is trusted and can reach any local port.
   # Dev servers are therefore reachable from own devices without opening those
-  # ports to the LAN. The allowlist in default.nix still governs LAN and WAN.
+  # ports to the LAN. This trusts the tailnet interface only; default.nix opens
+  # no TCP ports at all, so the firewall still drops LAN and WAN traffic.
   networking.firewall.trustedInterfaces = [config.services.tailscale.interfaceName];
 }
