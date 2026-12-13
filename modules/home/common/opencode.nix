@@ -103,8 +103,16 @@
   assert lib.assertMsg (mcpServers.github.oauth == false && mcpServers.github.headers.Authorization == "Bearer {env:GITHUB_PAT_TOKEN}" && mcpServers.context7.headers.CONTEXT7_API_KEY == "{env:CONTEXT7_API_KEY}") "MCP adapters must retain GitHub and Context7 authentication.";
   assert lib.assertMsg (builtins.all (servers: !(servers ? statsig) && !(servers ? sequential-thinking)) [mcp.catalog mcpServers]) "Removed MCP servers must remain absent from the catalog and adapters.";
     pkgs.runCommand "mcp-catalog-adapters" {} "mkdir -p $out";
+  # A git+https pin on the tag refetches whatever the tag points at, so a moved
+  # tag or a hijacked account would change the code the TUI runs. Install the
+  # Tack-locked tree as a local directory plugin instead: OpenCode resolves its
+  # `tui` entrypoint through the package's own exports, with no run-time fetch.
+  # The config-home path stays stable across pin bumps, unlike a store path.
+  vimcodePlugin = "${config.xdg.configHome}/opencode/vimcode";
+  # Legacy mutable configs still carry the git pins this replaces.
+  vimcodeGitPrefix = "vimcode@git+https://github.com/oribarilan/vimcode.git";
   tuiPlugins = [
-    "vimcode@git+https://github.com/oribarilan/vimcode.git#${inputs.vimcode.tag}"
+    vimcodePlugin
     "${config.xdg.configHome}/opencode/model-router-tui"
   ];
   cliTheme = {
@@ -150,7 +158,12 @@
       };
       plugins = tuiPlugins ++ platform.tui.plugins;
       removePlugins = ["@leohenon/opencode-vim-plugin"];
-      replacePluginPrefixes = ["vimcode@git+https://github.com/oribarilan/vimcode.git"];
+      replacePluginPrefixes = [
+        {
+          prefix = vimcodeGitPrefix;
+          replacement = vimcodePlugin;
+        }
+      ];
       seed =
         {
           "$schema" = "https://opencode.ai/v2/cli.json";
@@ -296,6 +309,8 @@ in {
           # Keep the entrypoint and its relative imports in one store tree:
           # Bun resolves imports from the symlink's real path.
           "plugins/model-router.ts" = "${./opencode}/plugins/model-router.ts";
+          # Not under plugins/, so only the explicit CLI plugin entry loads it.
+          "vimcode" = "${inputs.vimcode}";
           "model-router-tui/tui.tsx" = "${./opencode}/model-router-tui/tui.tsx";
           "model-router-tui/model.ts" = "${./opencode}/model-router-tui/model.ts";
           "model-router-tui/health.ts" = "${./opencode}/model-router-tui/health.ts";
