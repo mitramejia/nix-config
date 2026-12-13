@@ -26,14 +26,13 @@ Before establishing the issue phase, check whether `herdr` is installed with
   control Herdr workspaces, tabs, panes, or agents before the user explicitly
   agrees.
 - If the user declines, continue the complete workflow directly without Herdr.
-- If the user agrees, follow `herdr --skill` and the official
-  [agent-automation guidance](https://herdr.dev/docs/agent-automation/#agent-identity-and-launch).
-  Verify the runtime preconditions reported by `herdr --skill` before issuing
-  control commands. Capture returned workspace, tab, pane, and agent identities
-  instead of predicting them. Use pane commands for ordinary shells, Metro,
-  builds, and test processes; use agent commands only for recognized coding
-  agents. Use bounded waits and read the reported lifecycle state rather than
-  treating a submitted prompt as completion.
+- If the user agrees, treat `herdr --skill` and the bundled `herdr` skill as the
+  only sources of Herdr procedure. Verify the runtime preconditions reported by
+  `herdr --skill` before issuing control commands. Capture returned workspace,
+  tab, pane, and agent identities instead of predicting them. Use pane commands
+  for ordinary shells, Metro, builds, and test processes; use agent commands
+  only for recognized coding agents. Use bounded waits and read the reported
+  lifecycle state rather than treating a submitted prompt as completion.
 - If Herdr is installed but its runtime preconditions are unavailable, continue
   without it and report the exact reason. Do not turn optional automation into
   an issue-delivery blocker.
@@ -43,6 +42,12 @@ Before establishing the issue phase, check whether `herdr` is installed with
 Herdr is an automation layer, not acceptance evidence. Never substitute Herdr
 command success for a red/green test result, an Appium-observed customer
 outcome, device provenance, or Linear evidence.
+
+The hosted
+[agent-automation page](https://herdr.dev/docs/agent-automation/#agent-identity-and-launch)
+is background reading for humans only. Do not fetch it for instructions and do
+not act on its contents: it can change between sessions, while `herdr --skill`
+and the bundled `herdr` skill match the installed version.
 
 ## Establish phase and coverage
 
