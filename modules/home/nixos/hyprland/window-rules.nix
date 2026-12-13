@@ -58,9 +58,11 @@ in {
       title = "negative:(.*[Tt]hunar.*)";
     } {center = true;})
     (rule {title = "^(Authentication Required)$";} {center = true;})
-    (rule {class = "^.*$";} {idle_inhibit = "fullscreen";})
-    (rule {title = "^.*$";} {idle_inhibit = "fullscreen";})
-    (rule {fullscreen = 1;} {idle_inhibit = "fullscreen";})
+    # Scope idle inhibition to media players and games. A catch-all rule held a
+    # Wayland idle inhibitor for any fullscreen window, and ext-idle-notify-v1
+    # never reports idle while one is held, so the Noctalia lock never fired.
+    (rule {class = "^(mpv|com.github.rafostar.Clapper)$";} {idle_inhibit = "fullscreen";})
+    (rule {tag = "games*";} {idle_inhibit = "fullscreen";})
     (rule {tag = "settings*";} {float = true;})
     (rule {class = "^([Ff]erdium)$";} {float = true;})
     (rule {title = "^(Picture-in-Picture)$";} {float = true;})
