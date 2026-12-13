@@ -19,16 +19,18 @@
         setSocketVariable = true;
       };
 
-      # Deliberately no `daemon.settings.ip = "127.0.0.1"`. That setting only
-      # matters for the rootful daemon, which publishes ports by writing its
-      # own nat and FORWARD rules and so reaches the LAN behind the firewall's
-      # back. RootlessKit writes those rules inside its own network namespace
-      # and publishes a port as an ordinary listening socket in the host
-      # namespace, so `networking.firewall` in default.nix filters it like any
-      # other port. It would also only cover the default bridge, not the
-      # per-project networks docker-compose creates. Publish as
-      # `-p 127.0.0.1:8080:80` when a port must stay off the tailnet, whose
-      # interface tailscale.nix trusts.
+      # Deliberately no `ip = "127.0.0.1"` default binding address. The live
+      # knob would be `rootless.daemon.settings.ip` -- `daemon.settings` here
+      # configures the now-disabled rootful daemon -- and it would take effect,
+      # because the nat mapper resolves a binding's host IP and hands it to
+      # RootlessKit as the parent IP. It is skipped as both unnecessary and
+      # insufficient: unnecessary because RootlessKit publishes a port as an
+      # ordinary listening socket in the host namespace, which
+      # `networking.firewall` in default.nix filters on INPUT like any other
+      # port, and insufficient because it only sets the default bridge's
+      # DefaultBindingIP, which the per-project networks docker-compose creates
+      # never see. Publish as `-p 127.0.0.1:8080:80` when a port must stay off
+      # the tailnet, whose interface tailscale.nix trusts.
     };
 
     podman.enable = false;
