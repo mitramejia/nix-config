@@ -11,6 +11,7 @@
     ./noctalia-clipboard.nix
     ./zen-browser.nix
     ./virtualisation.nix
+    ./docker.nix
     ./stylix.nix
     ./qt.nix
     ./swapy.nix
