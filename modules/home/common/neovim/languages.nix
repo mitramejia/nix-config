@@ -52,11 +52,6 @@ in {
       conform-nvim = {
         enable = true;
         settings = {
-          formatters.prettier = {
-            command = "yarn";
-            prepend_args = ["prettier"];
-          };
-
           formatters_by_ft = {
             nix = ["alejandra"];
             lua = ["stylua"];
@@ -66,8 +61,8 @@ in {
             typescriptreact = ["prettierd"];
             css = ["prettierd"];
             html = ["prettierd"];
-            markdown = ["prettier"];
-            "markdown.mdx" = ["prettier"];
+            markdown = ["prettierd"];
+            "markdown.mdx" = ["prettierd"];
             sh = ["shfmt"];
           };
           format_on_save = {
