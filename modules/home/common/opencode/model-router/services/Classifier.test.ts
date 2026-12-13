@@ -8,14 +8,20 @@ import { ClassifierInvalidAnswer, ClassifierTimeout, ClassifierUnavailable } fro
 
 type Reply = { status?: number; model?: string; choice?: string; delayMs?: number }
 
+// The deployed classifier reads its key from a 0600 file its service mints at
+// start; tests use the documented environment override instead.
+process.env.DECISION_API_KEY = "test-key"
+
 let reply: (request: any) => Reply = () => ({})
 const requests: any[] = []
+const authorizations: (string | undefined)[] = []
 const server = http.createServer((req, res) => {
   let body = ""
   req.on("data", (chunk) => { body += chunk })
   req.on("end", () => {
     const request = JSON.parse(body)
     requests.push(request)
+    authorizations.push(req.headers.authorization)
     const { status = 200, model = "vllm-sr/d3-lite", choice = "o1", delayMs = 0 } = reply(request)
     setTimeout(() => {
       res.statusCode = status
@@ -34,6 +40,7 @@ afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())))
 const answer = (next: (request: any) => Reply) => {
   reply = next
   requests.length = 0
+  authorizations.length = 0
 }
 
 const nonEmpty = <T>(items: readonly T[]) => {
@@ -89,6 +96,19 @@ test("single options and explicit efforts need no effort question", async () => 
   expect(await Effect.runPromise(choose([numbered[0]], "high"))).toEqual({ model: "model-00", effort: "high" })
   expect(await Effect.runPromise(choose([numbered[0]], "unsupported"))).toEqual({ model: "model-00" })
   expect(requests.length).toBe(0)
+})
+
+test("every classifier request carries the bearer key", async () => {
+  answer(() => ({}))
+  expect(await Effect.runPromise(choose(numbered.slice(0, 2)))).toEqual({ model: "model-00", effort: "low" })
+  expect(authorizations).toEqual(["Bearer test-key", "Bearer test-key"])
+})
+
+test("a rejected key is unavailability, not an invalid answer", async () => {
+  answer(() => ({ status: 401 }))
+  const error = await failure(numbered.slice(0, 2))
+  expect(error).toBeInstanceOf(ClassifierUnavailable)
+  expect(error.message).toContain("401")
 })
 
 test("an out-of-range choice or another classifier's answer is an invalid answer", async () => {

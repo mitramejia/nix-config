@@ -1,6 +1,15 @@
-// Local defaults and protocol bounds. No credentials are stored here.
+import os from "node:os"
+import path from "node:path"
+
+// Local defaults and protocol bounds. No credentials are stored here: the
+// classifier's bearer key is minted 0600 by its service at start, and this is
+// only where both sides agree the file lives (DECISION_API_KEY overrides it).
+const stateHome = process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local/state")
+
 export const routerConfig = {
   port: 18791,
+  apiKeyFile: path.join(stateHome, "decision-model-server", "api-key"),
+  apiKeyEnv: "DECISION_API_KEY",
   budgetMs: 5000,
   maxPinnedSessions: 256,
   classifier: "vllm-sr/d3-lite",
@@ -16,7 +25,7 @@ function validateConfig(config: typeof routerConfig): void {
       !Number.isInteger(config.maxOptions) || config.maxOptions < 2 || config.maxOptions > 8 ||
       [config.budgetMs, config.maxPinnedSessions, config.maxState, config.maxDescription, config.maxResponse]
         .some((value) => !Number.isSafeInteger(value) || value < 1) ||
-      !config.classifier) {
+      !config.classifier || !path.isAbsolute(config.apiKeyFile) || !config.apiKeyEnv) {
     throw new Error("Invalid model router configuration")
   }
 }

@@ -86,17 +86,48 @@ def load_model(server, snapshot, device):
     return model
 
 
+def resolve_api_key(parser, args):
+    # Upstream serves every request when api_key is None, so an unset key must
+    # fail here rather than quietly publish the model to any local process.
+    if args.api_key_file is not None:
+        path = Path(args.api_key_file).expanduser()
+        try:
+            key = path.read_text(encoding="utf-8").strip()
+            mode = path.stat().st_mode
+        except OSError as exc:
+            parser.error(f"cannot read the API key file: {exc}")
+        if not key:
+            parser.error(f"the API key file is empty: {path}")
+        if mode & 0o077:
+            print(f"D3: warning: {path} is readable beyond its owner", file=sys.stderr, flush=True)
+        return key
+    key = os.environ.get(config.API_KEY_ENV, "").strip()
+    if key:
+        return key
+    if args.allow_unauthenticated:
+        print("D3: serving without authentication (--allow-unauthenticated)", file=sys.stderr, flush=True)
+        return None
+    parser.error(
+        f"no API key: pass --api-key-file, set {config.API_KEY_ENV}, or pass "
+        "--allow-unauthenticated to serve every local process"
+    )
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snapshot", required=True, help="reviewed local pinned snapshot directory")
     parser.add_argument("--device", default=config.DEFAULT_DEVICE, help="auto, cpu, mps, cuda or cuda:N")
     parser.add_argument("--strict-gpu", action="store_true", default=config.DEFAULT_STRICT_GPU, help="fail instead of falling back to CPU")
     parser.add_argument("--port", type=int, default=config.DEFAULT_PORT)
+    parser.add_argument("--api-key-file", help=f"file holding the bearer key; else {config.API_KEY_ENV}")
+    parser.add_argument("--allow-unauthenticated", action="store_true", help="serve without a bearer key (development only)")
     args = parser.parse_args(argv)
     snapshot = Path(args.snapshot).expanduser().resolve(strict=True)
     if not snapshot.is_dir() or not (snapshot / "d3_server.py").is_file() or not (snapshot / "MODEL_MANIFEST.json").is_file():
         parser.error("snapshot must be a local D3 package directory with a manifest")
     verify_snapshot(snapshot)
+    # Resolved before the model loads: no key must fail in milliseconds.
+    api_key = resolve_api_key(parser, args)
     # The snapshot is executable code and must be independently reviewed.
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
@@ -115,7 +146,6 @@ def main(argv=None):
         model = load_model(server, snapshot, "cpu")
         device = "cpu"
     print(f"D3: serving on {device}", file=sys.stderr, flush=True)
-    api_key = os.environ.get(config.API_KEY_ENV) or None
     http = server.serve(model, "127.0.0.1", args.port, api_key=api_key)
     print(f"D3: {MODEL} listening on 127.0.0.1:{http.server_address[1]}", flush=True)
     try:

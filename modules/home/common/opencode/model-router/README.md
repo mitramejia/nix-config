@@ -32,8 +32,9 @@ Dependencies point one way: domain → services → adapters → plugin.
   unchanged. `../plugins/model-router.ts` re-exports it, because OpenCode only
   discovers plugins there.
 - `notice.ts` is dependency-free and shared with the TUI plugin in
-  `../model-router-tui/`. `config.ts` holds local defaults and protocol bounds;
-  no credentials belong there.
+  `../model-router-tui/`. `config.ts` holds local defaults and protocol bounds,
+  including where the classifier's bearer key is read from at runtime; no
+  credentials belong there.
 - `files.nix` lists the runtime sources (every `.ts` file except tests) that
   Home Manager installs and the release runner symlinks; `acceptance.mjs`
   derives the same list from this directory and checks they match. So every
@@ -167,6 +168,13 @@ independently per provider. The router never reads subscription quota.
 Model descriptions sent to the classifier include names, IDs, tool support and
 untiered prices when known; prices are not quality claims. Prompt text (capped
 at 4,000 characters) goes only to the loopback classifier.
+
+Every classifier request carries `Authorization: Bearer <key>`, which the
+classifier requires: loopback alone does not authorize a request, since a web
+page in the owner's browser can reach the port too. The key comes from
+`DECISION_API_KEY`, else the 0600 file the classifier's own service mints at
+`$XDG_STATE_HOME/decision-model-server/api-key`. Without it the classifier is
+reported unavailable and the session keeps its backing model.
 
 ## Adding a provider
 

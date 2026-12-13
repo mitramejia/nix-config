@@ -1,3 +1,4 @@
+import fs from "node:fs"
 import http from "node:http"
 import { Effect, Option, Schema } from "effect"
 import { routerConfig } from "../config"
@@ -5,7 +6,24 @@ import { ClassifierInvalidAnswer, ClassifierUnavailable } from "./ClassifierErro
 
 // Loopback D3 protocol: one choice question per request, answered with a choice ID o1–o8.
 // Conservative bounds leave room for the classifier's question template.
-const { classifier, maxOptions, maxState, maxDescription, maxResponse } = routerConfig
+const { classifier, maxOptions, maxState, maxDescription, maxResponse, apiKeyFile, apiKeyEnv } = routerConfig
+
+// The classifier requires a bearer key, so loopback alone cannot authorize a
+// request. The key is never logged or reported in an error; only its source is.
+let cached: string | undefined
+const readKey = () => {
+  if (cached === undefined) {
+    const key = (process.env[apiKeyEnv] || fs.readFileSync(apiKeyFile, "utf8")).trim()
+    if (!key) throw new Error("empty")
+    cached = key
+  }
+  return cached
+}
+
+const key = Effect.try({
+  try: readKey,
+  catch: () => new ClassifierUnavailable({ message: `no classifier key in ${apiKeyEnv} or ${apiKeyFile}` }),
+})
 
 const Answer = Schema.Struct({
   model: Schema.String,
@@ -29,13 +47,13 @@ const encodeQuestion = (state: string, criteria: readonly string[]) =>
     },
   })
 
-const post = (port: number, body: string) =>
+const post = (port: number, body: string, bearer: string) =>
   Effect.callback<string, ClassifierUnavailable>((resume, signal) => {
     const unavailable = (message: string) => resume(Effect.fail(new ClassifierUnavailable({ message })))
     const request = http.request(
       {
         hostname: "127.0.0.1", port, path: "/v1/systemone", method: "POST", signal,
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${bearer}` },
       },
       (response) => {
         if (response.statusCode !== 200) {
@@ -76,4 +94,7 @@ const parseChoice = (text: string, optionCount: number) =>
 export const ask = (port: number, state: string, criteria: readonly string[]) =>
   criteria.length < 2 || criteria.length > maxOptions
     ? Effect.die(new RangeError(`D3 questions need 2–${maxOptions} options, got ${criteria.length}`))
-    : post(port, encodeQuestion(state, criteria)).pipe(Effect.flatMap((text) => parseChoice(text, criteria.length)))
+    : key.pipe(
+        Effect.flatMap((bearer) => post(port, encodeQuestion(state, criteria), bearer)),
+        Effect.flatMap((text) => parseChoice(text, criteria.length)),
+      )

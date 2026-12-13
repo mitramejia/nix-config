@@ -4,10 +4,13 @@
   ...
 }: let
   log = "${config.home.homeDirectory}/Library/Logs/decision-model-server.log";
-  # Reviewed vllm-sr/d3-lite snapshot, pinned by revision and content hash.
-  snapshot = import ../common/decision-model-server/snapshot.nix {pkgs = unstablePkgs;};
+  # The key the model router client reads; minted 0600 on first start.
+  keyFile = "${config.xdg.stateHome}/decision-model-server/api-key";
   # Same environment as the NixOS service.
-  python = import ../common/decision-model-server/python.nix {pkgs = unstablePkgs;};
+  start = import ../common/decision-model-server/service.nix {
+    pkgs = unstablePkgs;
+    inherit keyFile;
+  };
 in {
   # OpenCode's model router classifies prompts here; without it Auto models
   # silently fall back to a single model.
@@ -16,12 +19,7 @@ in {
     config = {
       # No --device: auto picks MPS and falls back to CPU. CPU alone took 3-21 s
       # per decision here, over the router's 5 s deadline; MPS stays under 1 s.
-      ProgramArguments = [
-        "${python}/bin/python"
-        "${../common/decision-model-server}/launcher.py"
-        "--snapshot"
-        "${snapshot}"
-      ];
+      ProgramArguments = ["${start}/bin/decision-model-server-start"];
       # The snapshot is verified and loaded entirely offline.
       EnvironmentVariables = {
         HF_HUB_OFFLINE = "1";
