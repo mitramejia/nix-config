@@ -22,10 +22,19 @@
     /usr/bin/pmset -c sleep 0 disksleep 0
   '';
 
+  # Touch ID for sudo, without reattach: a prompt raised by a background process
+  # or inside a terminal multiplexer cannot be satisfied by a single match.
   security.pam.services.sudo_local = {
     touchIdAuth = true;
-    reattach = true;
   };
+
+  # One touch authorizes one command. Without this, the sudo timestamp lets the
+  # same session keep running root commands unprompted for the default window.
+  # Writes /etc/sudoers.d/10-nix-darwin-extra-config, separate from the
+  # /etc/pam.d/sudo_local that sudo_local above renders.
+  security.sudo.extraConfig = ''
+    Defaults timestamp_timeout=0
+  '';
 
   nixpkgs = {
     config = {
