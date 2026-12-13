@@ -26,6 +26,11 @@
   # or inside a terminal multiplexer cannot be satisfied by a single match.
   security.pam.services.sudo_local = {
     touchIdAuth = true;
+    # Keep Touch ID usable from Herdr and tmux panes; without reattach the
+    # prompt cannot surface from a process outside the foreground GUI session
+    # and sudo falls back to a typed password. The timestamp_timeout=0 below
+    # is what removes the reusable-authorization window.
+    reattach = true;
   };
 
   # One touch authorizes one command. Without this, the sudo timestamp lets the
