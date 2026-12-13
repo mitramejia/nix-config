@@ -159,8 +159,10 @@ to work around an error.
    Stop if uncertain.
 
 4. **Human approval required:** review network exposure.
-   `modules/nixos/default.nix` disables the firewall and enables SSH.
-   Use a trusted network and adapt the policy before proceeding if needed.
+   `modules/nixos/default.nix` enables the firewall with no allowed TCP ports
+   and disables the SSH daemon; Tailscale and Avahi open their own ports. Dev
+   servers are reached over the trusted tailnet interface, not the LAN. Adapt
+   the policy before proceeding if you need inbound access.
    Track newly added Nix modules with `git add <path>` so Git flakes include
    them; no commit is required. Edits to tracked files are already included.
 
