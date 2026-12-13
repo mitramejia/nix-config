@@ -45,7 +45,6 @@ in
     description = gitUsername;
     extraGroups = [
       "adbusers"
-      "docker"
       "kvm"
       "libvirtd"
       "lp"
