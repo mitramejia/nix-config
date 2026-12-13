@@ -45,7 +45,10 @@
     '';
     shellAliases = {
       fr = "nh darwin switch --no-nom --hostname ${host.key} ${host.nixConfig}";
-      fu = "(cd ${host.nixConfig} && tack update && nh darwin switch --no-nom --hostname ${host.key} .)";
+      # --ask pauses before activation so the lock diff can be reviewed first,
+      # matching the NixOS alias. --no-nom: nh's bundled nix-output-monitor
+      # cannot parse Determinate Nix build logs.
+      fu = "(cd ${host.nixConfig} && tack update && nh darwin switch --ask --no-nom --hostname ${host.key} .)";
       ls = lib.mkForce "eza --icons";
       ll = lib.mkForce "eza -lh --icons --grid --group-directories-first";
       la = lib.mkForce "eza -lah --icons --grid --group-directories-first";
