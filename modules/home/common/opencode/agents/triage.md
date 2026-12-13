@@ -47,9 +47,33 @@ permissions:
   - action: shell
     resource: "rtk rg *"
     effect: allow
-  # A redirect writes files through an otherwise read-only command.
+  # OpenCode's scanner splits a compound command into one resource per command,
+  # so a pipeline or an `&&` chain already asks on the half these rules do not
+  # allow. What it cannot split it hands over whole: a redirect stays on its
+  # command, and a command it cannot analyze at all (`alias x=y`, `compgen -C`,
+  # `set -k`, a syntax error) arrives as the entire string, which a read-only
+  # prefix above would otherwise approve. Ask for every operator that can carry
+  # a second command into such a resource.
   - action: shell
     resource: "*>*"
+    effect: ask
+  - action: shell
+    resource: "*;*"
+    effect: ask
+  - action: shell
+    resource: "*|*"
+    effect: ask
+  - action: shell
+    resource: "*&*"
+    effect: ask
+  - action: shell
+    resource: "*$(*"
+    effect: ask
+  - action: shell
+    resource: "*`*"
+    effect: ask
+  - action: shell
+    resource: "*\n*"
     effect: ask
 ---
 
