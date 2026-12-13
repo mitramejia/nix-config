@@ -22,7 +22,9 @@
     "nixpkgs-unstable": "github:nixos/nixpkgs/nixpkgs-unstable",
     "nixvim": "github:nix-community/nixvim/nixos-26.05",
     "noctalia": "github:noctalia-dev/noctalia-shell",
+    "noctalia-community-plugins": "github:noctalia-dev/community-plugins",
     "noctalia-greeter": "github:noctalia-dev/noctalia-greeter",
+    "noctalia-official-plugins": "github:noctalia-dev/official-plugins",
     "scmpuff": "github:mroth/scmpuff",
     "stylix": "github:danth/stylix/release-26.05",
     "superwhisper": "github:superultrainc/superwhisper-linux-releases",
@@ -261,6 +263,19 @@
     "lastModified": 1796659562,
     "public": true
   },
+  "noctalia-community-plugins": {
+    "type": "github",
+    "owner": "noctalia-dev",
+    "repo": "community-plugins",
+    "rev": "7301e1aaeddf3575e8778f208ea0f41f64932046",
+    "narHash": "sha256-621V0VEPZf5YzaLaI99AzjxkskVu+F2WaKTbYX05ApQ=",
+    "lastModified": 1796826793,
+    "archive": {
+      "hash": "sha256-FU/ZMGCPzZfl2gOWZIWr6GMfNdUykr2FYDc5pCgCt0A=",
+      "outHash": "sha256-7mXfdPptotsGCRiH9dxDJGx5qr0WDnPApFLPbUSeJaY="
+    },
+    "public": true
+  },
   "noctalia-greeter": {
     "type": "github",
     "owner": "noctalia-dev",
@@ -268,6 +283,19 @@
     "rev": "0561e79ee702c628e4facb1b510c8b851da4ca4b",
     "narHash": "sha256-iGC2C2JmUKnvoFNeX9Wsd6p+sx82vVN4kK+ymfNYetQ=",
     "lastModified": 1796575253,
+    "public": true
+  },
+  "noctalia-official-plugins": {
+    "type": "github",
+    "owner": "noctalia-dev",
+    "repo": "official-plugins",
+    "rev": "4d299c298adda811d188f34f139eb0aa722a4614",
+    "narHash": "sha256-UciP/JwjtaLmFbA068uchjrnXwHeRIFeWnrGg4u97xM=",
+    "lastModified": 1796868217,
+    "archive": {
+      "hash": "sha256-MpvS7r2R/JILANBsD04C7yCmTQE2nXe0750GVgZwPGg=",
+      "outHash": "sha256-fGkj2ZZ/VB9RF3FwsjQdKUPwZhZ0Q3cS9X6SntqZZV0="
+    },
     "public": true
   },
   "scmpuff": {

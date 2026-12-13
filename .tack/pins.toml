@@ -122,12 +122,25 @@ group = "desktop"
 [inputs.noctalia.follows]
 nixpkgs = "nixpkgs-unstable"
 
+# Plugin repositories, pinned so the code Noctalia loads into the shell process
+# is hash-checked here instead of git-cloned and auto-updated at run time.
+# Consumed as kind = "path" sources in modules/home/nixos/noctalia.nix.
+[inputs.noctalia-community-plugins]
+url = "github:noctalia-dev/community-plugins"
+group = "desktop"
+type = "fetch"
+
 [inputs.noctalia-greeter]
 url = "github:noctalia-dev/noctalia-greeter"
 group = "desktop"
 
 [inputs.noctalia-greeter.follows]
 nixpkgs = "nixpkgs"
+
+[inputs.noctalia-official-plugins]
+url = "github:noctalia-dev/official-plugins"
+group = "desktop"
+type = "fetch"
 
 [inputs.stylix]
 url = "github:danth/stylix/release-26.05"
