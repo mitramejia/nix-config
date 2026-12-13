@@ -4,6 +4,10 @@ import net from "node:net"
 import { Effect, Layer } from "effect"
 import { Classifier, ClassifierInvalidAnswer, ClassifierUnavailable, decision, type Candidate } from "./index"
 
+// The real transport test below talks to a stub classifier, which the deployed
+// one requires a bearer key for; the environment override stands in for its file.
+process.env.DECISION_API_KEY = "test-key"
+
 mock.module("@opencode/plugin", () => ({ Plugin: { define: (definition: unknown) => definition } }))
 const { createModelRouter } = await import("./plugin")
 

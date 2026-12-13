@@ -50,7 +50,7 @@ const classifier = http.createServer((req, res) => {
       res.writeHead(404).end()
       return
     }
-    classifierRequests.push({ method: req.method, url: req.url, body: parsed })
+    classifierRequests.push({ method: req.method, url: req.url, body: parsed, authorization: req.headers.authorization })
     res.setHeader("content-type", "application/json")
     const criteria = Object.entries(parsed.questions.route.criteria)
     const chosen = criteria.find(([, description]) => description.includes(`(${target})`))
@@ -168,6 +168,9 @@ try {
     XDG_CONFIG_HOME: path.join(root, "config"), XDG_DATA_HOME: path.join(root, "data"),
     XDG_STATE_HOME: path.join(root, "state"), XDG_CACHE_HOME: path.join(root, "cache"),
     OPENCODE_CONFIG_DIR: config, OPENCODE_DISABLE_MODELS_FETCH: "true", OPENCODE_PASSWORD: "fixture-only",
+    // The router sends this to the classifier; the real one is minted 0600 by
+    // the classifier's own service, under the state directory faked above.
+    DECISION_API_KEY: "fixture-only",
   }
   if (managedSources.length) {
     assert.deepEqual(managedSources.map(([destination]) => destination).sort(), [...managedDestinations].sort(),
@@ -252,6 +255,7 @@ try {
       if (result.classifierRequests.length) {
         assert.equal(result.classifierRequests[0].url, "/v1/systemone")
         assert.equal(result.classifierRequests[0].body.state, prompt)
+        assert.equal(result.classifierRequests[0].authorization, "Bearer fixture-only")
       }
       assert(result.dispatches.some(item =>
         item.body.model === test.expected && JSON.stringify(item.body).includes(prompt)), JSON.stringify(result))
