@@ -22,10 +22,24 @@
     /usr/bin/pmset -c sleep 0 disksleep 0
   '';
 
+  # Touch ID for sudo. One touch authorizes one command, enforced by the
+  # timestamp_timeout rule below.
   security.pam.services.sudo_local = {
     touchIdAuth = true;
+    # Keep Touch ID usable from Herdr and tmux panes; without reattach the
+    # prompt cannot surface from a process outside the foreground GUI session
+    # and sudo falls back to a typed password. The timestamp_timeout=0 below
+    # is what removes the reusable-authorization window.
     reattach = true;
   };
+
+  # One touch authorizes one command. Without this, the sudo timestamp lets the
+  # same session keep running root commands unprompted for the default window.
+  # Writes /etc/sudoers.d/10-nix-darwin-extra-config, separate from the
+  # /etc/pam.d/sudo_local that sudo_local above renders.
+  security.sudo.extraConfig = ''
+    Defaults timestamp_timeout=0
+  '';
 
   nixpkgs = {
     config = {
