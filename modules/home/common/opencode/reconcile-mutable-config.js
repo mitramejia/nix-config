@@ -2,7 +2,13 @@ const fs = require("fs");
 const path = require("path");
 const [configDir, intentPath] = process.argv.slice(2);
 const intent = JSON.parse(fs.readFileSync(intentPath, "utf8"));
-const write = (configPath, value) => fs.writeFileSync(configPath, JSON.stringify(value, null, 2) + "\n", {mode: 0o644});
+// These configs carry MCP credentials and server URLs, like the mcp-secrets
+// cache the launcher writes under umask 077. Create them owner-only, and
+// tighten a file an earlier activation or OpenCode left world-readable.
+const write = (configPath, value) => {
+  fs.writeFileSync(configPath, JSON.stringify(value, null, 2) + "\n", {mode: 0o600});
+  fs.chmodSync(configPath, 0o600);
+};
 // Reuse the pinned release's exact V1 command names, not guessed renames.
 const keybindSource = fs.readFileSync("@UPSTREAM_SOURCE@/packages/tui/src/config/v1/keybind.ts", "utf8");
 const commandMap = Object.fromEntries([...keybindSource.split("export const CommandMap = {")[1].split("} satisfies")[0].matchAll(/(\w+): "([^"]+)"/g)].map((match) => [match[1], match[2]]));

@@ -14,6 +14,9 @@
          assert.deepEqual(tui, intent[1].seed);
          assert.deepEqual(tui.theme, intent[1].forceKeys.theme);
       '
+      # Seeded configs hold MCP credentials, so they stay owner-only.
+      test "$(stat -c %a "$fixture/opencode.json")" = 600
+      test "$(stat -c %a "$fixture/cli.json")" = 600
       node -e '
         const fs = require("fs");
         const seeded = Object.keys(JSON.parse(fs.readFileSync("@INTENT_FILE@"))[0].seed.providers ?? {});
@@ -130,6 +133,17 @@
         assert.equal(c.model, "claude-agent/auto");
         assert.equal(c.agent.planner.model, "user-provider/custom");
         assert.deepEqual(c.instructions, ["keep.md"]);
+      '
+      mkdir "$fixture/loose-mode"
+      printf '%s\n' '{"model":"user-model","mcp":{"servers":{"user":{"type":"remote","url":"https://user.example","headers":{"Authorization":"secret"}}}}}' > "$fixture/loose-mode/opencode.json"
+      chmod 644 "$fixture/loose-mode/opencode.json"
+      @RECONCILER@ "$fixture/loose-mode" @INTENT_FILE@
+      # Rewriting an existing config tightens a world-readable mode.
+      test "$(stat -c %a "$fixture/loose-mode/opencode.json")" = 600
+      node -e '
+        const assert = require("assert");
+        const opencode = require("./fixture/loose-mode/opencode.json");
+        assert.deepEqual(opencode.mcp.servers.user.headers, {Authorization: "secret"});
       '
       mkdir "$fixture/user-model"
       echo '{"model":"anthropic/claude-sonnet-5-5"}' > "$fixture/user-model/opencode.json"
