@@ -105,6 +105,13 @@ in {
       setAsDefaultBrowser = false;
 
       profiles.default = {
+        # Keep the add-ons at the versions pinned by the firefox-addons input;
+        # without this the browser replaces them with newer store builds.
+        settings = {
+          "extensions.update.enabled" = false;
+          "extensions.update.autoUpdateDefault" = false;
+        };
+
         extensions.packages = with firefox-addons; [
           react-devtools
           reduxdevtools
