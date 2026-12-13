@@ -22,8 +22,8 @@
     /usr/bin/pmset -c sleep 0 disksleep 0
   '';
 
-  # Touch ID for sudo, without reattach: a prompt raised by a background process
-  # or inside a terminal multiplexer cannot be satisfied by a single match.
+  # Touch ID for sudo. One touch authorizes one command, enforced by the
+  # timestamp_timeout rule below.
   security.pam.services.sudo_local = {
     touchIdAuth = true;
     # Keep Touch ID usable from Herdr and tmux panes; without reattach the
