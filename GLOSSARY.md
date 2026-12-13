@@ -39,33 +39,33 @@ The `oc` command that starts OpenCode behind Headroom compression.
 _Avoid_: wrapper, oc script
 
 **Local plugin**:
-An OpenCode plugin whose source lives in this repo, such as the **model-match**.
+An OpenCode plugin whose source lives in this repo, such as the **Model Router**.
 _Avoid_: custom plugin, in-tree plugin
 
-## model-match
+## Model Router
 
-**model-match**:
+**Model Router**:
 The OpenCode plugin that picks a model for each session from every registered **Backend**.
-_Avoid_: Model Router, modular router, model-router provider
+_Avoid_: model-match, modular router, model-router provider
 
 **Router core**:
-The agent-neutral part of the **model-match** that holds **Backends**, admission and routing policy.
+The agent-neutral part of the **Model Router** that holds **Backends**, admission and routing policy.
 _Avoid_: engine, library, SDK
 
 **Agent adapter**:
-The layer that binds the **Router core** to one coding agent: OpenCode first, plus the read-only `modelmatch` CLI.
+The layer that binds the **Router core** to one coding agent, starting with OpenCode.
 _Avoid_: integration, connector, plugin (alone)
 
 **Router alias**:
-The single `model-match/auto` model a user selects to let the **model-match** choose a **Route**.
-_Avoid_: auto model, Model Router provider, `model-router/auto`
+The single `claude-agent/auto` model a user selects to let the **Model Router** choose a **Route**.
+_Avoid_: auto model, Model Router provider, `model-match/auto`, `model-router/auto`
 
 **Backend**:
-One LLM source the **model-match** can route to, local or cloud, named generically (such as `claude` or `mlx`) and mapped by each **Agent adapter** to that agent's own provider.
+One LLM source the **Model Router** can route to, local or cloud, named generically (such as `claude` or `mlx`) and mapped by each **Agent adapter** to that agent's own provider.
 _Avoid_: provider (reserved for an agent's own concept), engine
 
 **Route**:
-The **Backend**, model and effort the **model-match** pins a session to.
+The **Backend**, model and effort the **Model Router** pins a session to.
 _Avoid_: pin, routing decision
 
 **Classifier**:
@@ -141,9 +141,9 @@ A **Down** **Backend** becoming healthy again, which also releases the **Failove
 _Avoid_: reset, heal
 
 **Ownership**:
-The **model-match**'s claim on a session, held while it runs the **Router alias** or its **Route** and lost when the user picks another model.
+The **Model Router**'s claim on a session, held while it runs the **Router alias** or its **Route** and lost when the user picks another model.
 _Avoid_: control, managed session
 
 **Notice**:
-The user-facing warning the **model-match** emits on each **Failover** or **Divert**.
+The user-facing warning the **Model Router** emits on each **Failover** or **Divert**.
 _Avoid_: alert, toast, event
