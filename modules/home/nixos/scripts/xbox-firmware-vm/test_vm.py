@@ -21,6 +21,28 @@ vm = module('vm')
 usb = module('usb_guard')
 
 
+class FakeResponse:
+    """Minimal urlopen stand-in; `endless` never stops sending bytes."""
+
+    def __init__(self, url, body=b'', declared=None, endless=False):
+        self.url = url
+        self.headers = {} if declared is None else {'Content-Length': str(declared)}
+        self.body = io.BytesIO(body)
+        self.endless = endless
+        self.served = 0
+
+    def read(self, size):
+        block = b'x' * size if self.endless else self.body.read(size)
+        self.served += len(block)
+        return block
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exception):
+        return False
+
+
 class ScopeTests(unittest.TestCase):
     def setUp(self):
         self.state = dict(physical='/sys/devices/pci0000:00/example/usb7/7-4', port='7-4',
@@ -281,8 +303,7 @@ class VMTests(unittest.TestCase):
 
     def test_download_checksum_failure_removes_partial(self):
         url = 'https://software.download.prss.microsoft.com/example.iso'
-        response = io.BytesIO(b'corrupt fixture, not a real download')
-        response.url = url
+        response = FakeResponse(url, b'corrupt fixture, not a real download')
         opener = Mock()
         opener.open.return_value = response
         with tempfile.TemporaryDirectory() as temp, \
@@ -292,6 +313,39 @@ class VMTests(unittest.TestCase):
                 vm.obtain_iso(base, url, '0' * 64)
             self.assertFalse((base / 'windows.iso.partial').exists())
             self.assertFalse((base / 'windows.iso').exists())
+
+    def test_oversized_declared_length_is_refused_before_any_byte(self):
+        url = 'https://software.download.prss.microsoft.com/example.iso'
+        response = FakeResponse(url, b'x' * 4096, declared=vm.MAX_ISO_BYTES + 1)
+        opener = Mock()
+        opener.open.return_value = response
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.object(vm.urllib.request, 'build_opener', return_value=opener), \
+                patch.object(vm, 'checksum') as verify:
+            base = Path(temp)
+            with self.assertRaisesRegex(RuntimeError, 'above the .* ISO ceiling'):
+                vm.obtain_iso(base, url, '0' * 64)
+            self.assertFalse((base / 'windows.iso.partial').exists())
+            self.assertFalse((base / 'windows.iso').exists())
+        self.assertEqual(response.served, 0)
+        verify.assert_not_called()
+
+    def test_understated_length_cannot_overrun_the_ceiling(self):
+        url = 'https://software.download.prss.microsoft.com/example.iso'
+        ceiling = 10 * 1024 * 1024
+        response = FakeResponse(url, declared=4096, endless=True)
+        opener = Mock()
+        opener.open.return_value = response
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.object(vm.urllib.request, 'build_opener', return_value=opener), \
+                patch.object(vm, 'MAX_ISO_BYTES', ceiling), patch.object(vm, 'checksum') as verify:
+            base = Path(temp)
+            with self.assertRaisesRegex(RuntimeError, 'exceeded the .* ISO ceiling'):
+                vm.obtain_iso(base, url, '0' * 64)
+            self.assertFalse((base / 'windows.iso.partial').exists())
+            self.assertFalse((base / 'windows.iso').exists())
+        self.assertLessEqual(response.served, ceiling + 4 * 1024 * 1024)
+        verify.assert_not_called()
 
     def test_invalid_checksum_prevents_network_access(self):
         with patch.object(vm.urllib.request, 'build_opener') as opener, self.assertRaises(RuntimeError):

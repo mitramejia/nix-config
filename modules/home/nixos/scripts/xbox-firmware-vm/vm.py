@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import platform
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -23,6 +22,9 @@ URI = 'qemu:///session'
 QMP_ID = 'xbox-firmware-port'
 MARKER = 'https://nix-config.local/xbox-firmware-vm/v1'
 DEFAULT = Path(os.environ.get('XDG_DATA_HOME', str(Path.home() / '.local/share'))) / 'xbox-firmware-maintenance'
+# Consumer Windows 11 x64 ISOs are 6-7 GiB; refuse to fill the state filesystem
+# with anything far larger, since the SHA256 check only runs on complete bytes.
+MAX_ISO_BYTES = 16 * 1024 * 1024 * 1024
 
 
 def require(condition, message):
@@ -134,6 +136,20 @@ def checksum(path, expected):
     require(digest.hexdigest() == expected.lower(), 'ISO SHA256 mismatch; no VM was created')
 
 
+def bounded_copy(response, output, limit):
+    # A download host that lies about Content-Length, or omits it, must still
+    # not be able to write past the ceiling and exhaust the filesystem.
+    declared = (response.headers.get('Content-Length') or '').strip()
+    if declared.isdigit():
+        require(int(declared) <= limit,
+                f'Download declares {declared} bytes, above the {limit}-byte ISO ceiling')
+    written = 0
+    for block in iter(lambda: response.read(4 * 1024 * 1024), b''):
+        written += len(block)
+        require(written <= limit, f'Download exceeded the {limit}-byte ISO ceiling; aborted before hashing')
+        output.write(block)
+
+
 def obtain_iso(base, source, expected):
     require(re.fullmatch(r'[0-9a-fA-F]{64}', expected) is not None,
             'Paste the full Microsoft SHA256 before downloading')
@@ -150,7 +166,7 @@ def obtain_iso(base, source, expected):
             print('Downloading official Windows ISO (several GiB); SHA256 verification follows.', flush=True)
             with opener.open(source, timeout=60) as response, partial.open('wb') as output:
                 official_url(response.url)
-                shutil.copyfileobj(response, output, 4 * 1024 * 1024)
+                bounded_copy(response, output, MAX_ISO_BYTES)
             checksum(partial, expected)
             partial.replace(destination)
         except BaseException:
