@@ -1,8 +1,4 @@
-{
-  kernelPkgs,
-  pkgs,
-  ...
-}: {
+{pkgs, ...}: {
   boot = {
     initrd.availableKernelModules = ["nvme" "xhci_pci" "ahci" "uas" "usbhid" "sd_mod"];
     initrd.kernelModules = ["amdgpu"];
