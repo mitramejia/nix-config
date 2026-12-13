@@ -124,6 +124,68 @@ Expected improvement if ASPM is the cause:
 
 If this does not materially reduce jitter and retries, stop spending much more time on software tuning. Use Ethernet or replace the MediaTek card with better-supported Wi-Fi hardware, such as an Intel AX210-class adapter.
 
+## 2026-12-13: rootless Docker behaviour changes
+
+`modules/nixos/virtualisation.nix` now runs the daemon through
+`virtualisation.docker.rootless`, and the `docker` group is gone from
+`modules/nixos/user.nix`. The rootful socket was root-equivalent, so the swap
+closes a path to root that skipped PAM entirely. It also changes five things
+that look like breakage.
+
+### Existing images and volumes disappear
+
+The rootless daemon keeps its state in `~/.local/share/docker` instead of
+`/var/lib/docker`. Nothing is deleted, but `docker images` and `docker volume
+ls` come up empty because they are talking to a different daemon. Export
+anything worth keeping **before** switching, while the rootful daemon still
+runs:
+
+```sh
+docker save -o ~/images.tar $(docker images -q)          # images
+docker run --rm -v <vol>:/from -v "$PWD":/to alpine \
+  tar -C /from -cf /to/<vol>.tar .                       # one volume
+```
+
+Then `docker load -i ~/images.tar` against the rootless daemon. The old tree
+stays at `/var/lib/docker` until it is removed by hand.
+
+### Host ports below 1024 fail to publish
+
+`net.ipv4.ip_unprivileged_port_start` is 1024, so `-p 80:80` fails with a
+permission error while `-p 8080:80` works. Lowering the sysctl would fix it,
+but it would also let *any* unprivileged process on the machine bind 80 and
+443, which cuts against the point of this change. Prefer publishing on a high
+port and, if a privileged port is genuinely needed, terminate it in a service
+that is meant to hold one rather than widening the sysctl.
+
+### The daemon follows the login session
+
+`docker.service` is a user unit with no socket activation. It starts at login
+and stops at logout, so a container with `restart: always` does not come back
+after a reboot until someone logs in. Setting
+`users.users.<name>.linger = true` would start the user manager at boot and
+keep it after logout; it is not set here, because a daemon that outlives the
+session is a deliberate choice rather than a default.
+
+### `docker context` is inert while DOCKER_HOST is set
+
+`modules/home/nixos/docker.nix` sets `DOCKER_HOST` for the systemd user
+manager and for every zsh. In docker/cli 29.9.3 a non-empty `DOCKER_HOST`
+makes `resolveContextName` return the default context before it consults
+`DOCKER_CONTEXT` or the stored `CurrentContext`, so `docker context use
+my-remote` reports success and changes nothing. Use `unset DOCKER_HOST` for
+the shell, or reach the remote with `docker --context my-remote` or `-H`,
+which still win.
+
+### Containers see RootlessKit's address, not the client's
+
+RootlessKit 2.3.6 forwards published ports through its built-in port driver,
+which rewrites the source address. A container logging remote IPs records the
+namespace's address for every connection, so rate limiting, allow-lists and
+access logs keyed on source IP stop distinguishing clients. Pass the real
+address at the application layer (`X-Forwarded-For` from a reverse proxy on
+the host) when it matters.
+
 ## Pending: move the U2F credential file to /etc
 
 ### Goal
