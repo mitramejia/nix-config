@@ -129,12 +129,6 @@ in {
             command = "vim-herdr-navigation.right";
             description = "Navigate right across Vim and Herdr panes";
           }
-          {
-            key = "prefix+shift+v";
-            type = "plugin_action";
-            command = "persiyanov.reviewr.toggle";
-            description = "Toggle the Reviewr pane";
-          }
         ];
       };
 
