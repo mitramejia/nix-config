@@ -228,6 +228,9 @@ widget_order = [ "lockscreen-login-box@DP-2", "lockscreen-login-box@DP-1" ]
 colorize_icons = false
 
 [plugins]
+# Never fetch or update plugin code at run time; revisions come from the pinned
+# path sources appended by modules/home/nixos/noctalia.nix.
+auto_update = "none"
 enabled = [ "noctalia/translator", "ayagmar/headroom", "weinguyen/opencode-companion", "noctalia/timer" ]
 
 [shell]

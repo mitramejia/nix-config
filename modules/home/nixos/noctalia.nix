@@ -10,6 +10,32 @@
   system = pkgs.stdenv.hostPlatform.system;
   noctaliaPackage = inputs.noctalia.packages.${system}.default;
 
+  # Plugin code is loaded into the shell process, so take it only from pinned,
+  # hash-checked inputs. Declaring any source replaces Noctalia's two default
+  # git sources, which it otherwise clones at startup and re-fetches every six
+  # hours at whatever revision the remote catalog.toml names. "path" sources are
+  # read straight from the store and never touched by git. The store paths carry
+  # no interpolation into the checked-in TOML, hence this appended fragment.
+  pluginSources = pkgs.writeText "noctalia-plugin-sources.toml" ''
+    [[plugins.source]]
+    name = "official"
+    kind = "path"
+    location = "${inputs.noctalia-official-plugins}"
+    enabled = true
+
+    [[plugins.source]]
+    name = "community"
+    kind = "path"
+    location = "${inputs.noctalia-community-plugins}"
+    enabled = true
+  '';
+
+  noctaliaSettings = pkgs.runCommand "noctalia-settings.toml" {} ''
+    cat ${./noctalia-settings.toml} > "$out"
+    printf '\n' >> "$out"
+    cat ${pluginSources} >> "$out"
+  '';
+
   restartNoctalia = pkgs.writeShellScriptBin "restart.noctalia" ''
     set -euo pipefail
 
@@ -99,7 +125,9 @@ in {
     package = noctaliaPackage;
     # Declarative baseline. Noctalia owns the higher-precedence UI state at
     # ~/.local/state/noctalia/settings.toml; never seed that file on activation.
-    settings = ./noctalia-settings.toml;
+    # That overlay deep-merges per key, so [plugins] keys it does not mention
+    # (source, auto_update) keep the values set here.
+    settings = noctaliaSettings;
   };
 
   home.packages = [

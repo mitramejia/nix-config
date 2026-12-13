@@ -164,3 +164,59 @@ YubiKey shortcut, not access to the machine.
 Do not commit the credential file or its contents. It is a public key and a key
 handle rather than a secret, but it identifies the hardware token and does not
 belong in this repository.
+
+## 2026-12-13: Noctalia plugin sources are pinned, not cloned
+
+### Goal
+
+Noctalia plugins are Luau that runs inside the shell process. Left to its
+defaults, Noctalia seeds two **git** sources (`noctalia-dev/official-plugins`
+and `noctalia-dev/community-plugins`), clones them at startup, and re-fetches
+them every six hours because `[plugins].auto_update` defaults to `all`. A git
+source carries no ref, rev or hash: the installed revision is whatever the
+remote `catalog.toml` names, verified against nothing.
+
+`modules/home/nixos/noctalia.nix` now declares both repositories as `kind =
+"path"` sources backed by the `noctalia-official-plugins` and
+`noctalia-community-plugins` Tack pins, and sets `auto_update = "none"` in
+`modules/home/nixos/noctalia-settings.toml`. Path sources are read straight from
+the store and never touched by git. Plugin revisions therefore move only when
+`tack update` moves them, which is also what makes them reviewable.
+
+### Baseline versus state file: the baseline wins here
+
+`programs.noctalia.settings` lands in `~/.config/noctalia/config.toml`.
+Noctalia's mutable `~/.local/state/noctalia/settings.toml` overlays it last, but
+`ConfigService::deepMerge` recurses into tables and only replaces the keys the
+overlay actually names. The state file's `[plugins]` table has `enabled` and
+nothing else, so `source` and `auto_update` come through from the baseline.
+Verified against noctalia 5.6.0 with an isolated `XDG_CONFIG_HOME` /
+`XDG_STATE_HOME` pair:
+
+```sh
+noctalia config export merged | sed -n '/^\[plugins\]/,/^\[shell\]/p'
+```
+
+No one-time state-file edit is needed. Two things still deserve attention:
+
+- Arrays are replaced wholesale, not merged. Changing the auto-update mode in
+  Settings writes `[plugins].auto_update` into the state file, and adding or
+  removing a plugin source there writes a whole `[[plugins.source]]` array.
+  Either one silently overrides the baseline and can put git sources back. If
+  plugins ever start updating on their own again, delete those keys from
+  `~/.local/state/noctalia/settings.toml` and restart Noctalia.
+- The state file's `enabled` list predates the baseline and omits
+  `weinguyen/opencode-companion`, so that plugin is off on this machine despite
+  being listed in the baseline. Enable it in Settings, or drop `enabled` from
+  the state file to fall back to the baseline list.
+
+### Leftover clones
+
+The old git checkouts stay on disk and are now unused. They are safe to remove
+once a switch has applied the path sources; `data/` holds plugin runtime state
+and must stay:
+
+```sh
+rm -rf ~/.local/state/noctalia/plugins/sources \
+       ~/.local/state/noctalia/plugins/materialized
+```
