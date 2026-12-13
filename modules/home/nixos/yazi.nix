@@ -47,9 +47,11 @@
       mgr.prepend_keymap = [
         {
           on = "<C-n>";
-          # The first "--" is yazi's end-of-options marker; the second is
-          # dragon-drop's, so a hovered name like "-x" stays a path argument.
-          run = "shell -- ${pkgs.dragon-drop}/bin/dragon-drop -x -i -T -- %h";
+          # The "--" is yazi's end-of-options marker. dragon-drop has none of
+          # its own: it hand-rolls its argv loop, warns on an unrecognised
+          # "--" and drops every argument starting with "-" regardless. %h is
+          # the absolute path of the hovered file, so it never starts with one.
+          run = "shell -- ${pkgs.dragon-drop}/bin/dragon-drop -x -i -T %h";
           desc = "Drag hovered file";
         }
       ];
