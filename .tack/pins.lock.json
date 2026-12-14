@@ -141,7 +141,22 @@
     "rev": "3be7d9ff828ecc71ea5f1228ccaa235e59c510a0",
     "narHash": "sha256-zybrwawu3muLEEEariE7Jb8cQQV/UyjmL5q3OzTJVmU=",
     "lastModified": 1797052598,
-    "public": true
+    "public": true,
+    "patched": {
+      "path": "/nix/store/bm163lhl3ld3nmi9css8ii7dq6lfwhkc-source",
+      "narHash": "sha256-35F0ldKnVYNpOglo1tR8ZdKnfe4sHPocDWlAZSnVeTQ=",
+      "lastModified": 1797052598,
+      "patches": [
+        {
+          "source": "https://github.com/nix-community/home-manager/pull/10293",
+          "url": "https://github.com/nix-community/home-manager/pull/10293",
+          "file": "patches/home-manager/pr-10293.patch",
+          "sha256": "dd9956d2797786c521bcf940f8a117b41d493731d94e06469d3e9e8943955577",
+          "head": "b642a640b6698204cb7d465ab2889b58e0dd1138"
+        }
+      ],
+      "diff": "00583e1dbdc67e44f83fc68ff7781ab1330b419c10e98277526724887422e0b2"
+    }
   },
   "homebrew-bundle": {
     "type": "github",

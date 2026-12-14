@@ -22,7 +22,11 @@
     # Drop the boot menu's kernel command-line editor. It otherwise lets anyone
     # at the keyboard append `init=/bin/sh` and boot straight into a root shell.
     loader.systemd-boot.editor = false;
-    loader.efi.canTouchEfiVariables = true;
+    # systemd-boot is already registered in NVRAM, and 26.11's Varlink update
+    # writes zero-GUID EFI entries (nixpkgs#598294). Revert once fixed.
+    # Re-enable temporarily if the firmware loses the systemd-boot entry,
+    # e.g. after an NVRAM reset.
+    loader.efi.canTouchEfiVariables = false;
     # Make /tmp a tmpfs
     tmp = {
       useTmpfs = false;

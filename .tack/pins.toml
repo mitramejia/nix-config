@@ -55,6 +55,7 @@ nixpkgs = "nixpkgs"
 [inputs.home-manager]
 url = "github:nix-community/home-manager/release-26.11"
 group = "core"
+patches = ["https://github.com/nix-community/home-manager/pull/10293"]
 
 [inputs.home-manager.follows]
 nixpkgs = "nixpkgs"
