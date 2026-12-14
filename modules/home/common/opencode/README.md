@@ -135,10 +135,11 @@ One-time setup in the Google account that owns the mailbox:
 2. Use the Web application client it creates. Add the redirect URI
    `http://127.0.0.1:19876/callback` and keep **Use this client for an
    AI-powered agent** selected.
-3. Store them as `GMAIL_MCP_CLIENT_ID` and `GMAIL_MCP_CLIENT_SECRET` in a
-   1Password Environment (needs `op` 2.41+). Put its ID in `opEnvironmentId`
-   in `modules/home/common/opencode.nix`. `oc` caches them with the GitHub
-   token; see [MCP secrets cache](#mcp-secrets-cache).
+3. Store the OAuth client secret as `GMAIL_MCP_CLIENT_SECRET` in a 1Password
+   Environment (needs `op` 2.41+). Put its ID in `opEnvironmentId` in
+   `modules/home/common/opencode.nix`. `oc` loads the secret from it;
+   see [MCP secrets](#mcp-secrets). The client ID is public and is already
+   checked into `opencode-mcp-servers.nix`; it does not need to be stored.
 4. Rebuild, open OpenCode, run `/mcps`, select `gmail`, and sign in. Check
    with `opencode mcp list`.
 5. Make sure the Gmail MCP API (`gmailmcp.googleapis.com`) is enabled in the
@@ -150,22 +151,19 @@ Scopes are read, compose, and modify (`gmail.readonly`, `gmail.compose`,
 Sending mail stays with the account owner's review: the MCP server's own
 approval prompts apply.
 
-## MCP secrets cache
+## MCP secrets
 
-`oc` reads MCP credentials from 1Password:
+`oc` starts under `op run --environment`, which injects
+`GMAIL_MCP_CLIENT_SECRET` from the 1Password Environment in `opEnvironmentId`.
+Nothing is cached on disk, so a rotated secret takes effect on the next start.
+A bare `opencode` does not get the secret; export the variables yourself when
+running it directly. The OAuth client ID is public and lives in
+`opencode-mcp-servers.nix`. The GitHub token comes from `gh auth token` through
+the `github-gh-auth` plugin.
 
-- `GMAIL_MCP_CLIENT_ID` and `GMAIL_MCP_CLIENT_SECRET` from the Environment in
-  `opEnvironmentId`.
-- `GITHUB_PAT_TOKEN` from the item the 1Password GitHub shell plugin uses
-  (`op plugin init gh`), through `op plugin run -- gh auth token`.
-
-The first time `oc` runs, it writes whatever it could fetch to
-`~/.config/opencode/mcp-secrets.env` (mode 600) and loads them from there
-afterwards, so 1Password doesn't need to be open. Without that file, `oc` asks
-1Password to unlock (a YubiKey touch with system authentication on); anything
-it can't fetch is left out, and OpenCode starts without it. After rotating a
-secret in 1Password, delete the file; the next `oc` fetches the new values.
-Plain `opencode` doesn't get them, so export the variables yourself there.
+If 1Password is missing, locked or denies the request (60 second limit),
+`oc` still starts OpenCode and prints a warning; only the Google servers can't
+sign in.
 
 ## Local V2 plugins
 
