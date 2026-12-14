@@ -39,7 +39,7 @@
     && cfg.finalPackage.drvPath == cfg.package.drvPath
     && config.targets.darwin.defaults."app.zen-browser.zen".EnterprisePoliciesEnabled
   else
-    lib.all (mime: config.xdg.mimeApps.defaultApplications.${mime} == ["zen-beta.desktop"]) [
+    lib.all (mime: config.xdg.mimeApps.defaultApplications.${mime} == [(import ../../variables.nix).browserDesktopFile]) [
       "x-scheme-handler/http"
       "x-scheme-handler/https"
       "text/html"

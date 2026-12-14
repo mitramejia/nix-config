@@ -3,7 +3,7 @@
   pkgs,
   ...
 }: let
-  inherit (import ../../variables.nix) mimeDefaultApplications;
+  inherit (import ../../variables.nix) browserDesktopFile mimeDefaultApplications;
   defaultAssociations = mimeTypes: desktopFile:
     builtins.listToAttrs (
       map (mimeType: {
@@ -13,7 +13,6 @@
       mimeTypes
     );
 
-  browserDesktopFile = "zen-beta.desktop";
   browserMimeTypes = [
     "application/xhtml+xml"
     "text/html"

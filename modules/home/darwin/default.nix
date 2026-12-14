@@ -1,6 +1,7 @@
 {host, ...}: {
   imports = [
     ./android.nix
+    ./ardia-browser.nix
     ./decision-model-server.nix
     ./git.nix
     ./opencode.nix

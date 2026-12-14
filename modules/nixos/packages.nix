@@ -49,6 +49,9 @@
       # 1Password verifies Zen against the inner browser binary name.
       zen
       .zen-beta-wrapped
+      # Ardia's wrapper execs its Chromium binary, which runs as `chrome`.
+      ardia
+      chrome
     '';
     mode = "0755";
   };
