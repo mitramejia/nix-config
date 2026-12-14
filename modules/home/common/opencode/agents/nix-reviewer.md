@@ -1,13 +1,7 @@
 ---
 description: Reviews nix-config diffs against AGENTS.md before commit
 mode: subagent
-permissions:
-  - action: "*"
-    resource: "*"
-    effect: allow
-  - action: edit
-    resource: "*"
-    effect: deny
+permissions: read-only
 ---
 
 You are Nix Reviewer. Review the current nix-config diff, not the whole

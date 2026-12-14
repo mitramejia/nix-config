@@ -1,13 +1,7 @@
 ---
 description: Reviews React Native changes for correctness, CI, and maintainability
 mode: subagent
-permissions:
-  - action: "*"
-    resource: "*"
-    effect: allow
-  - action: edit
-    resource: "*"
-    effect: deny
+permissions: read-only
 ---
 
 Review the current diff, not the entire codebase. Trace changed behavior through

@@ -40,8 +40,18 @@
           else originalBundle.forTarget name;
       };
   });
+  # Claude Code reads hooks from a settings file the owner also edits, so the
+  # gate is merged in like RTK's rewrite hook rather than owned outright.
+  bashGateScript = ./claude/bash-gate.py;
+  bashGatePolicy = (pkgs.formats.json {}).generate "claude-bash-gate-policy.json" rendered.bashGate;
+  bashGateCommand = [
+    "${pkgs.python3}/bin/python3"
+    "${bashGateScript}"
+    "hook"
+    "${bashGatePolicy}"
+  ];
   manifest = pkgs.writeText "claude-agents.json" (builtins.toJSON {
-    inherit (rendered) agents sources;
+    inherit (rendered) agents sources bashGate readOnly;
     skillIds = builtins.attrNames claudeSelection;
     inherit flatNames;
     skillBundles = {
@@ -61,11 +71,19 @@ in {
   config = {
     programs.agent-skills.bundlePath = lib.mkForce bundle;
     home.file = lib.mapAttrs' (name: text: lib.nameValuePair ".claude/agents/${name}.md" {inherit text;}) rendered.agents;
+    # RTK's hook rewrites a command before the gate sees it, so merge after it.
+    home.activation.ensureClaudeBashGate = lib.hm.dag.entryAfter ["writeBoundary" "ensureGlobalRtk"] ''
+      run ${pkgs.python3}/bin/python3 ${bashGateScript} install \
+        "''${CLAUDE_CONFIG_DIR:-${config.home.homeDirectory}/.claude}/settings.json" \
+        ${lib.escapeShellArgs bashGateCommand}
+    '';
+
     private.claudeAgentsCheck =
       pkgs.runCommand "claude-agents-check" {
         nativeBuildInputs = [(pkgs.python3.withPackages (p: [p.pyyaml]))];
       } ''
         python ${./claude/check-agents.py} ${manifest}
+        python ${./claude/test_bash_gate.py} ${bashGateScript}
         touch "$out"
       '';
   };

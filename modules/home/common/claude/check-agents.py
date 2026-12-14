@@ -32,16 +32,39 @@ for name, text in manifest["agents"].items():
         # Shared prompts carry only a description; Claude keeps them read-only.
         assert set(parsed) == {"description"} and read_only, name
     else:
-        # The Nix line scan must agree with the real YAML permissions.
-        denies_edit = any(
-            rule.get("action") == "edit" and rule.get("effect") == "deny"
-            for rule in parsed.get("permissions", [])
-        )
-        assert read_only == denies_edit, name
+        # The Nix line scan must agree with the real YAML declaration.
+        key, _, value = manifest["readOnly"]["marker"].partition(": ")
+        assert read_only == (parsed.get(key) == value), name
     assert meta["description"] == parsed["description"], name
     adapted = source.replace("@SKILL@", "/").replace("@SKILLS_DIR@", "~/.claude/skills")
     assert body == adapted, name
     assert "@SKILL" not in body, name
+# Claude agent front matter cannot scope Bash by command, so the read-only
+# agents' shell contract lives in the PreToolUse gate while OpenCode renders it
+# as permission rules. Both must come from the one shared list, so that a change
+# to it cannot reach one adapter and miss the other.
+shared = manifest["readOnly"]
+gate = manifest["bashGate"]
+assert set(gate) == set(shared["agents"]) == set(shared["rules"])
+for name, extra in shared["agents"].items():
+    commands = shared["commands"] + extra
+    assert commands and all(isinstance(c, str) and c and "*" not in c for c in commands), name
+    assert manifest["sources"][name]["readOnly"], name
+    # The Claude gate is the shared list plus this agent's documented extension.
+    assert gate[name] == commands, (name, gate[name], commands)
+    # The OpenCode profile allows the same commands, each also in its `rtk` form
+    # because RTK rewrites a command before OpenCode asserts permissions.
+    rules = shared["rules"][name]
+    assert {"action": "edit", "resource": "*", "effect": "deny"} in rules, name
+    assert {"action": "shell", "resource": "*", "effect": "ask"} in rules, name
+    assert not any(r["action"] == "shell" and r["effect"] == "deny" for r in rules), name
+    allowed = [r["resource"] for r in rules if r["action"] == "shell" and r["effect"] == "allow"]
+    assert allowed == [f"{c} *" for c in commands] + [f"rtk {c} *" for c in commands], name
+    # Every operator that can reach a resource OpenCode's scanner cannot split.
+    asks = [r["resource"] for r in rules if r["action"] == "shell" and r["effect"] == "ask"]
+    assert asks == ["*"] + [f"*{operator}*" for operator in shared["guards"]], name
+# The reviewer prompt is read-only and gated; the commit prompt needs git commit.
+assert "pr-reviewer" in gate and "commit-staged" not in gate
 reviewer = manifest["agents"]["pr-reviewer"]
 assert "/pr-review-style" in reviewer
 assert "~/.claude/skills/pr-review-style/SKILL.md" in reviewer
@@ -60,4 +83,5 @@ for skill_id, flat_name in zip(skill_ids, flat_names):
     source = (Path(manifest["originalBundle"]) / skill_id / "SKILL.md").read_bytes()
     assert deployed == source, skill_id
 print(f"Validated all {len(manifest['agents'])} Claude agents, source prompts, and permissions.")
+print(f"Validated the read-only Bash gate for {len(gate)} agents.")
 print(f"Validated flat Claude coverage for all {len(skill_ids)} selected skills.")
