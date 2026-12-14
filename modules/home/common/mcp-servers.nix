@@ -11,6 +11,8 @@
     aws.url = "https://aws-mcp.us-east-2.api.aws/mcp?oauth=initialize";
     hevy.url = "https://mcp.hevy.com/mcp";
     gmail.url = "https://gmailmcp.googleapis.com/mcp/v1";
+    drive.url = "https://drivemcp.googleapis.com/mcp/v1";
+    sheets.url = "https://sheetsmcp.googleapis.com/mcp/v1";
     tax.url = "https://tax-mcp.bookeeping.ai/mcp";
     multica.url = "https://api.multica.ai/w/mitra-mejia/mcp";
     robinhood.url = "https://agent.robinhood.com/mcp/trading";
@@ -28,6 +30,8 @@
     "aws"
     "hevy"
     "gmail"
+    "drive"
+    "sheets"
     "tax"
     "multica"
     "robinhood"

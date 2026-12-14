@@ -7,6 +7,15 @@
       url = catalog.${name}.url;
     }
   );
+  # One redirect URI serves every Google Workspace server, so the OAuth client
+  # needs no extra callback registration.
+  googleOAuth = scope: {
+    client_id = "{env:GMAIL_MCP_CLIENT_ID}";
+    client_secret = "{env:GMAIL_MCP_CLIENT_SECRET}";
+    inherit scope;
+    callback_port = 19876;
+    redirect_uri = "http://127.0.0.1:19876/callback";
+  };
 in rec {
   homeManager =
     servers
@@ -22,19 +31,24 @@ in rec {
         // {
           headers.CONTEXT7_API_KEY = "{env:CONTEXT7_API_KEY}";
         };
-      # Google's Gmail MCP needs a Web OAuth client created with "Use this
-      # client for an AI-powered agent" (see the Gmail MCP section in modules/home/common/opencode/README.md). The
-      # secret stays in the environment, never in the repo.
+      # Google's Workspace MCP servers share the Gmail OAuth client (created with
+      # "Use this client for an AI-powered agent"; see the Gmail MCP section in
+      # modules/home/common/opencode/README.md). The Drive and Sheets APIs must be
+      # enabled on that client's project. The secret stays in the environment.
       gmail =
         servers.gmail
         // {
-          oauth = {
-            client_id = "{env:GMAIL_MCP_CLIENT_ID}";
-            client_secret = "{env:GMAIL_MCP_CLIENT_SECRET}";
-            scope = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify";
-            callback_port = 19876;
-            redirect_uri = "http://127.0.0.1:19876/callback";
-          };
+          oauth = googleOAuth "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify";
+        };
+      drive =
+        servers.drive
+        // {
+          oauth = googleOAuth "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file";
+        };
+      sheets =
+        servers.sheets
+        // {
+          oauth = googleOAuth "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/spreadsheets";
         };
     };
 
