@@ -11,6 +11,7 @@
   # versioned /nix/store app directly as the user's default browser.
   app = "${config.home.homeDirectory}/${config.targets.darwin.linkApps.directory}/${cfg.package.applicationName}.app";
   bundleId = "app.zen-browser.zen";
+  inherit (import ../../variables.nix) browserBundleId;
   lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
   defaultHandlers = pkgs.runCommand "zen-default-handlers" {nativeBuildInputs = [pkgs.python3];} ''
     python3 -B -m unittest discover -s ${./zen-browser} -p 'test_*.py' -v
@@ -63,9 +64,12 @@ in {
         exit 1
       fi
       run ${lsregister} -f ${lib.escapeShellArg app}
+      # Only claim the default handlers when Zen is the configured browser.
+      ${lib.optionalString (browserBundleId == bundleId) ''
       # LaunchServices may reject rewriting an already-selected HTTPS handler.
       run ${pkgs.python3}/bin/python3 ${defaultHandlers}/default_handlers.py \
         ${lib.escapeShellArg bundleId} ${pkgs.duti}/bin/duti
+    ''}
     fi
   '';
 }
