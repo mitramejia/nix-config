@@ -42,6 +42,32 @@ for name, text in manifest["agents"].items():
     adapted = source.replace("@SKILL@", "/").replace("@SKILLS_DIR@", "~/.claude/skills")
     assert body == adapted, name
     assert "@SKILL" not in body, name
+# Claude agent front matter cannot scope Bash by command, so the read-only
+# agents' shell contract lives in the PreToolUse gate. Every read-only agent
+# rendered from an OpenCode profile must be gated on exactly the commands that
+# profile allows, so the two adapters cannot drift apart.
+gate = manifest["bashGate"]
+for name, commands in gate.items():
+    assert manifest["sources"][name]["readOnly"], name
+    assert commands and all(isinstance(c, str) and c and "*" not in c for c in commands), name
+for name, source in manifest["sources"].items():
+    if source["format"] != "markdown" or not source["readOnly"]:
+        continue
+    assert name in gate, name
+    _, header, _ = source["original"].replace("\r\n", "\n").split("---\n", 2)
+    allowed = sorted(
+        {
+            rule["resource"].removesuffix(" *")
+            for rule in yaml.safe_load(header).get("permissions", [])
+            if rule.get("action") == "shell"
+            and rule.get("effect") == "allow"
+            and rule["resource"].endswith(" *")
+            and not rule["resource"].startswith("rtk ")
+        }
+    )
+    assert sorted(gate[name]) == allowed, (name, sorted(gate[name]), allowed)
+# The reviewer prompt is read-only and gated; the commit prompt needs git commit.
+assert "pr-reviewer" in gate and "commit-staged" not in gate
 reviewer = manifest["agents"]["pr-reviewer"]
 assert "/pr-review-style" in reviewer
 assert "~/.claude/skills/pr-review-style/SKILL.md" in reviewer
@@ -60,4 +86,5 @@ for skill_id, flat_name in zip(skill_ids, flat_names):
     source = (Path(manifest["originalBundle"]) / skill_id / "SKILL.md").read_bytes()
     assert deployed == source, skill_id
 print(f"Validated all {len(manifest['agents'])} Claude agents, source prompts, and permissions.")
+print(f"Validated the read-only Bash gate for {len(gate)} agents.")
 print(f"Validated flat Claude coverage for all {len(skill_ids)} selected skills.")
