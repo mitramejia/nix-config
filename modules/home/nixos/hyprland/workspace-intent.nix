@@ -270,7 +270,7 @@
       == [
         {
           workspace = "1";
-          command = "zen-beta";
+          command = browser;
         }
         {
           workspace = "9";
