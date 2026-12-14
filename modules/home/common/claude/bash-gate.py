@@ -84,8 +84,9 @@ def owned(handler):
         argv = shlex.split(value)
     except ValueError:
         return False
-    # Match this script by name only, never an arbitrary command mentioning it.
-    return any(Path(word).name == SCRIPT for word in argv)
+    # Match this script by file name only, never an arbitrary command mentioning
+    # it. A store copy carries a hash prefix, so accept that spelling too.
+    return any(Path(word).name == SCRIPT or Path(word).name.endswith(f"-{SCRIPT}") for word in argv)
 
 
 def install(settings, command):
