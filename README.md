@@ -320,6 +320,13 @@ All agents inherit Claude's model and ordinary permission approvals. Only
 `worker` retains file-editing tools; read-only roles can request shell checks,
 and reviewers can publish when authorized. Use `planner` to coordinate work.
 
+The read-only roles share one shell contract with their OpenCode profiles, in
+`modules/home/common/opencode/agents/read-only-permissions.nix`. OpenCode renders
+it as the profiles' permission rules. Claude Code agent front matter cannot scope
+`Bash` by command, so activation merges a `PreToolUse` gate into
+`~/.claude/settings.json` instead, which asks before any command those roles are
+not granted; other agents and the rest of that file are left alone.
+
 Claude receives the same selected skills as OpenCode. Claude Code
 2.1.310 ignores nested skill directories, so deployment uses flat basenames,
 such as `/check-compiler-errors` and `/expo-upgrade`. Source IDs and other targets

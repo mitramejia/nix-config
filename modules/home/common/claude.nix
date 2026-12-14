@@ -51,7 +51,7 @@
     "${bashGatePolicy}"
   ];
   manifest = pkgs.writeText "claude-agents.json" (builtins.toJSON {
-    inherit (rendered) agents sources bashGate;
+    inherit (rendered) agents sources bashGate readOnly;
     skillIds = builtins.attrNames claudeSelection;
     inherit flatNames;
     skillBundles = {
