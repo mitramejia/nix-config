@@ -40,7 +40,7 @@
         work=$(mktemp -d)
         trap 'rm -rf "$work"' EXIT
         mkdir -p "$work/packages/plugin"
-        ln -s ${home.programs.opencode.package.node_modules}/packages/plugin/node_modules "$work/packages/plugin/node_modules"
+        ln -s ${home.programs.opencode.package.pluginNodeModules}/packages/plugin/node_modules "$work/packages/plugin/node_modules"
         for package in model-router model-router-tui; do
           cp -R "$(dirname "$source")/$package" "$work/packages/plugin/$package"
           chmod -R u+w "$work/packages/plugin/$package"
@@ -56,7 +56,10 @@
     hasPackage = package: builtins.any (installed: installed.drvPath == package.drvPath) home.home.packages;
   in
     assert nixpkgs.lib.assertMsg (hasPackage unstable.claude-code) "Claude Code must come from unstable";
-    assert nixpkgs.lib.assertMsg (home.programs.opencode.enable && opencode.drvPath == unstable.opencode.drvPath && opencode.src == unstable.opencode.src && opencode.node_modules.drvPath == unstable.opencode.node_modules.drvPath) "OpenCode must use the unstable source and dependencies";
+    # 2.5.0 renamed the dependency derivation from `node_modules` (an installed
+    # tree) to `bunDeps` (the `bun pm fetch` cache it installs from), so pin that
+    # instead, plus the source the plugin tree is reinstalled from.
+    assert nixpkgs.lib.assertMsg (home.programs.opencode.enable && opencode.drvPath == unstable.opencode.drvPath && opencode.src == unstable.opencode.src && opencode.bunDeps.drvPath == unstable.opencode.bunDeps.drvPath && opencode.pluginNodeModules.src == unstable.opencode.src) "OpenCode must use the unstable source and dependencies";
     assert nixpkgs.lib.assertMsg (opencode.localPluginsCheck.drvPath == opencode.sourceChecks.localPluginsCheck.drvPath) "OpenCode source checks must expose the local plugin check";
       pkgs.runCommand "ai-tools-source-check" {} "touch $out";
   tackCheck = host: home: let

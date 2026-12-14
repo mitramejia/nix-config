@@ -82,11 +82,14 @@
     passthru =
       (old.passthru or {})
       // {
-        inherit localPluginsCheck;
+        inherit localPluginsCheck pluginNodeModules;
         sourceChecks = {inherit localPluginsCheck;};
       };
   });
-  localPluginsCheck = import ./opencode/local-plugins-check.nix {inherit pkgs unstablePkgs config upstreamPackage;};
+  # Upstream 2.5.0 dropped the installed `node_modules` tree for the `bunDeps`
+  # cache; the plugin checks rebuild the tree from it. See node-modules.nix.
+  pluginNodeModules = import ./opencode/node-modules.nix {inherit pkgs unstablePkgs upstreamPackage;};
+  localPluginsCheck = import ./opencode/local-plugins-check.nix {inherit pkgs unstablePkgs config upstreamPackage pluginNodeModules;};
   json = pkgs.formats.json {};
   mcp = import ./mcp-servers.nix;
   mcpServers = (import ./opencode-mcp-servers.nix {inherit lib;}).opencode;

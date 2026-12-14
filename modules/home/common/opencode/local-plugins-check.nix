@@ -3,6 +3,7 @@
   unstablePkgs,
   config,
   upstreamPackage,
+  pluginNodeModules,
 }:
 pkgs.runCommand "opencode-local-plugins" {
   nativeBuildInputs = [unstablePkgs.bun config.private.rtkPackage];
@@ -13,7 +14,7 @@ pkgs.runCommand "opencode-local-plugins" {
   mkdir upstream
   cp -R ${upstreamPackage.src}/packages upstream/packages
   chmod -R u+w upstream/packages
-  cp -R ${upstreamPackage.node_modules}/. upstream/
+  cp -R ${pluginNodeModules}/. upstream/
   cp -R ${./plugins} upstream/packages/plugin/check-plugins
   cp -R ${./model-router} upstream/packages/plugin/model-router
   cp -R ${./model-router-tui} upstream/packages/plugin/model-router-tui
