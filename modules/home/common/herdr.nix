@@ -60,8 +60,10 @@ in {
         auto_switch = true;
         dark_name = "catppuccin";
         light_name = "catppuccin-latte";
-        # Vivid accent so the focused pane border stands out from dim ones.
-        custom.accent = "#cba6f7";
+        # Vivid per-mode accent so the focused pane border stands out; a shared
+        # custom.accent would apply Mocha's pale mauve to the light theme too.
+        custom.dark.accent = "#cba6f7"; # Catppuccin Mocha mauve
+        custom.light.accent = "#8839ef"; # Catppuccin Latte mauve
       };
 
       ui = {
