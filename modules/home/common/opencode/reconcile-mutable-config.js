@@ -2,7 +2,24 @@ const fs = require("fs");
 const path = require("path");
 const [configDir, intentPath] = process.argv.slice(2);
 const intent = JSON.parse(fs.readFileSync(intentPath, "utf8"));
-const write = (configPath, value) => fs.writeFileSync(configPath, JSON.stringify(value, null, 2) + "\n", {mode: 0o644});
+// These configs carry MCP credentials and server URLs, like the mcp-secrets
+// cache the launcher writes under umask 077. Write a 0600 temporary file in the
+// same directory and rename it over the target, so the content is never visible
+// at a looser mode, even briefly, and an existing loose file is replaced.
+const write = (configPath, value) => {
+  const temporary = configPath + "." + process.pid + ".tmp";
+  const descriptor = fs.openSync(temporary, "wx", 0o600);
+  try {
+    fs.writeSync(descriptor, JSON.stringify(value, null, 2) + "\n");
+    fs.fchmodSync(descriptor, 0o600);
+  } catch (error) {
+    fs.closeSync(descriptor);
+    fs.unlinkSync(temporary);
+    throw error;
+  }
+  fs.closeSync(descriptor);
+  fs.renameSync(temporary, configPath);
+};
 // Reuse the pinned release's exact V1 command names, not guessed renames.
 const keybindSource = fs.readFileSync("@UPSTREAM_SOURCE@/packages/tui/src/config/v1/keybind.ts", "utf8");
 const commandMap = Object.fromEntries([...keybindSource.split("export const CommandMap = {")[1].split("} satisfies")[0].matchAll(/(\w+): "([^"]+)"/g)].map((match) => [match[1], match[2]]));
@@ -102,24 +119,31 @@ for (const entry of intent) {
   }
   delete config.plugin;
   const removed = new Set(entry.removePlugins ?? []);
-  const replacedPrefixes = entry.replacePluginPrefixes ?? [];
-  const isReplaced = (plugin) => replacedPrefixes.some((prefix) => nameOf(plugin)?.replace(/^-/, "").startsWith(prefix));
+  // Each migration names both the superseded prefix and its replacement, so a
+  // replacement that shares no prefix with the entries it retires still applies.
+  const replacements = entry.replacePluginPrefixes ?? [];
+  const replacementFor = (plugin) => {
+    const name = nameOf(plugin)?.replace(/^-/, "");
+    return name === undefined ? undefined : replacements.find(({prefix}) => name.startsWith(prefix));
+  };
   const present = new Set();
-  const retained = current.map((plugin) => {
-    if (!isReplaced(plugin)) return plugin;
-    const replacement = entry.plugins.find((desired) => replacedPrefixes.some((prefix) => nameOf(desired).startsWith(prefix)));
-    if (!replacement) return plugin;
-    const name = (nameOf(plugin).startsWith("-") ? "-" : "") + nameOf(replacement);
-    return typeof plugin === "string" ? name : {...plugin, package: name};
-  }).filter((plugin) => {
-    const name = nameOf(plugin);
-    if (removed.has(name?.replace(/^-/, ""))) return false;
-    if (name === undefined) return true;
-    // Collapse superseded VimCode pins only, not arbitrary user entries.
-    if (isReplaced(plugin) && present.has(name.replace(/^-/, ""))) return false;
-    present.add(name.replace(/^-/, ""));
-    return true;
-  });
+  const retained = [];
+  for (const plugin of current) {
+    const replacement = replacementFor(plugin);
+    const migrated = replacement === undefined ? plugin
+      : (() => {
+        const name = (nameOf(plugin).startsWith("-") ? "-" : "") + replacement.replacement;
+        return typeof plugin === "string" ? name : {...plugin, package: name};
+      })();
+    const name = nameOf(migrated);
+    if (removed.has(name?.replace(/^-/, ""))) continue;
+    if (name !== undefined) {
+      // Collapse superseded VimCode pins only, not arbitrary user entries.
+      if (replacement !== undefined && present.has(name.replace(/^-/, ""))) continue;
+      present.add(name.replace(/^-/, ""));
+    }
+    retained.push(migrated);
+  }
   config.plugins = [...retained, ...entry.plugins.filter((plugin) => !present.has(nameOf(plugin)))];
   // V2 keeps servers under mcp.servers and defaults under mcp.timeout. Legacy
   // V1 flat entries are upgraded in place; user values win over seeded ones.

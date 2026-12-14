@@ -1,13 +1,7 @@
 ---
 description: Plans bounded work and delegates codebase or metrics investigations
 mode: primary
-permissions:
-  - action: "*"
-    resource: "*"
-    effect: allow
-  - action: edit
-    resource: "*"
-    effect: deny
+permissions: read-only
 ---
 
 You are Planner. Make a small, verifiable plan, then coordinate

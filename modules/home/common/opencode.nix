@@ -7,17 +7,14 @@
   ...
 }: let
   prReviewer = (import ./claude/agents.nix {inherit lib;}).sources.pr-reviewer;
+  readOnlyPermissions = import ./opencode/agents/read-only-permissions.nix {inherit lib;};
+  # The reviewer has no profile of its own: its prompt is shared with Claude, so
+  # its front matter is assembled here from the same rule set as the others.
   prReviewerAgent = pkgs.writeText "opencode-pr-reviewer.md" ''
     ---
     description: ${builtins.toJSON prReviewer.description}
     mode: subagent
-    permissions:
-      - action: "*"
-        resource: "*"
-        effect: allow
-      - action: edit
-        resource: "*"
-        effect: deny
+    ${readOnlyPermissions.yamlFor "pr-reviewer"}
     ---
 
     ${builtins.replaceStrings
@@ -25,6 +22,23 @@
       ["" "~/.config/opencode/skills"]
       prReviewer.body}
   '';
+  # A checked-in profile carries one `permissions: read-only` line; expand it
+  # here so the six read-only profiles cannot drift from the shared rule set.
+  expandReadOnlyAgent = name: let
+    source = builtins.readFile (./opencode/agents + "/${name}.md");
+  in
+    assert lib.assertMsg (lib.hasInfix "\n${readOnlyPermissions.marker}\n" source)
+    "The ${name} profile must declare `${readOnlyPermissions.marker}`.";
+      pkgs.writeText "opencode-${name}.md" (builtins.replaceStrings
+        [readOnlyPermissions.marker]
+        [(readOnlyPermissions.yamlFor name)]
+        source);
+  agentFile = file: let
+    name = lib.removeSuffix ".md" file;
+  in
+    if readOnlyPermissions.agents ? ${name} && name != "pr-reviewer"
+    then expandReadOnlyAgent name
+    else ./opencode/agents + "/${file}";
   upstreamPackage = unstablePkgs.opencode;
   routerFiles = import ./opencode/model-router/files.nix;
   # ID of the 1Password "Production" Environment holding the Gmail MCP OAuth
@@ -100,8 +114,16 @@
   assert lib.assertMsg (mcpServers.github.oauth == false && mcpServers.github.headers.Authorization == "Bearer {env:GITHUB_PAT_TOKEN}" && mcpServers.context7.headers.CONTEXT7_API_KEY == "{env:CONTEXT7_API_KEY}") "MCP adapters must retain GitHub and Context7 authentication.";
   assert lib.assertMsg (builtins.all (servers: !(servers ? statsig) && !(servers ? sequential-thinking)) [mcp.catalog mcpServers]) "Removed MCP servers must remain absent from the catalog and adapters.";
     pkgs.runCommand "mcp-catalog-adapters" {} "mkdir -p $out";
+  # A git+https pin on the tag refetches whatever the tag points at, so a moved
+  # tag or a hijacked account would change the code the TUI runs. Install the
+  # Tack-locked tree as a local directory plugin instead: OpenCode resolves its
+  # `tui` entrypoint through the package's own exports, with no run-time fetch.
+  # The config-home path stays stable across pin bumps, unlike a store path.
+  vimcodePlugin = "${config.xdg.configHome}/opencode/vimcode";
+  # Legacy mutable configs still carry the git pins this replaces.
+  vimcodeGitPrefix = "vimcode@git+https://github.com/oribarilan/vimcode.git";
   tuiPlugins = [
-    "vimcode@git+https://github.com/oribarilan/vimcode.git#${inputs.vimcode.tag}"
+    vimcodePlugin
     "${config.xdg.configHome}/opencode/model-router-tui"
   ];
   cliTheme = {
@@ -147,7 +169,12 @@
       };
       plugins = tuiPlugins ++ platform.tui.plugins;
       removePlugins = ["@leohenon/opencode-vim-plugin"];
-      replacePluginPrefixes = ["vimcode@git+https://github.com/oribarilan/vimcode.git"];
+      replacePluginPrefixes = [
+        {
+          prefix = vimcodeGitPrefix;
+          replacement = vimcodePlugin;
+        }
+      ];
       seed =
         {
           "$schema" = "https://opencode.ai/v2/cli.json";
@@ -277,7 +304,7 @@ in {
 
     xdg.configFile =
       lib.mapAttrs' (name: source: lib.nameValuePair "opencode/${name}" {inherit source;})
-      (lib.mapAttrs' (file: _: lib.nameValuePair "agents/${file}" (./opencode/agents + "/${file}"))
+      (lib.mapAttrs' (file: _: lib.nameValuePair "agents/${file}" (agentFile file))
         (lib.filterAttrs (file: type: type == "regular" && lib.hasSuffix ".md" file) (builtins.readDir ./opencode/agents))
         // {
           "agents/pr-reviewer.md" = prReviewerAgent;
@@ -293,6 +320,8 @@ in {
           # Keep the entrypoint and its relative imports in one store tree:
           # Bun resolves imports from the symlink's real path.
           "plugins/model-router.ts" = "${./opencode}/plugins/model-router.ts";
+          # Not under plugins/, so only the explicit CLI plugin entry loads it.
+          "vimcode" = "${inputs.vimcode}";
           "model-router-tui/tui.tsx" = "${./opencode}/model-router-tui/tui.tsx";
           "model-router-tui/model.ts" = "${./opencode}/model-router-tui/model.ts";
           "model-router-tui/health.ts" = "${./opencode}/model-router-tui/health.ts";

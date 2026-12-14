@@ -1,6 +1,13 @@
       fixture="$PWD/fixture"
       mkdir "$fixture"
       @RECONCILER@ "$fixture" @INTENT_FILE@
+      # Even under a permissive umask the file is created 0600, with no
+      # temporary file left behind.
+      mkdir "$fixture/umask"
+      (umask 000; @RECONCILER@ "$fixture/umask" @INTENT_FILE@)
+      test "$(stat -c %a "$fixture/umask/opencode.json")" = 600
+      test "$(stat -c %a "$fixture/umask/cli.json")" = 600
+      test -z "$(ls -A "$fixture/umask" | grep '\.tmp$' || true)"
       node -e '
         const assert = require("assert");
         const fs = require("fs");
@@ -14,6 +21,9 @@
          assert.deepEqual(tui, intent[1].seed);
          assert.deepEqual(tui.theme, intent[1].forceKeys.theme);
       '
+      # Seeded configs hold MCP credentials, so they stay owner-only.
+      test "$(stat -c %a "$fixture/opencode.json")" = 600
+      test "$(stat -c %a "$fixture/cli.json")" = 600
       node -e '
         const fs = require("fs");
         const seeded = Object.keys(JSON.parse(fs.readFileSync("@INTENT_FILE@"))[0].seed.providers ?? {});
@@ -109,7 +119,12 @@
          assert(!("plugin" in tui));
          assert(tui.plugins.includes("user-plugin@1"));
          assert(!tui.plugins.includes("@leohenon/opencode-vim-plugin"));
-         assert.deepEqual(tui.plugins.filter((plugin) => (plugin.package ?? plugin).startsWith("vimcode@git+https://github.com/oribarilan/vimcode.git")), [{package: intent[1].plugins.find((plugin) => plugin.startsWith("vimcode@git+https://github.com/oribarilan/vimcode.git#")), options: {keep: "vimcode"}}]);
+         // Every superseded VimCode git pin collapses into the single local
+         // plugin directory, retaining user options and dropping the fetch.
+         const [vimcode] = intent[1].replacePluginPrefixes;
+         assert(intent[1].plugins.includes(vimcode.replacement));
+         assert(!tui.plugins.some((plugin) => (plugin.package ?? plugin).replace(/^-/, "").startsWith(vimcode.prefix)));
+         assert.deepEqual(tui.plugins.filter((plugin) => (plugin.package ?? plugin) === vimcode.replacement), [{package: vimcode.replacement, options: {keep: "vimcode"}}]);
        '
       cp "$fixture/cli.json" before-cli.json
       cp "$fixture/opencode.json" before-opencode.json
@@ -125,6 +140,17 @@
         assert.equal(c.model, "claude-agent/auto");
         assert.equal(c.agent.planner.model, "user-provider/custom");
         assert.deepEqual(c.instructions, ["keep.md"]);
+      '
+      mkdir "$fixture/loose-mode"
+      printf '%s\n' '{"model":"user-model","mcp":{"servers":{"user":{"type":"remote","url":"https://user.example","headers":{"Authorization":"secret"}}}}}' > "$fixture/loose-mode/opencode.json"
+      chmod 644 "$fixture/loose-mode/opencode.json"
+      @RECONCILER@ "$fixture/loose-mode" @INTENT_FILE@
+      # Rewriting an existing config tightens a world-readable mode.
+      test "$(stat -c %a "$fixture/loose-mode/opencode.json")" = 600
+      node -e '
+        const assert = require("assert");
+        const opencode = require("./fixture/loose-mode/opencode.json");
+        assert.deepEqual(opencode.mcp.servers.user.headers, {Authorization: "secret"});
       '
       mkdir "$fixture/user-model"
       echo '{"model":"anthropic/claude-sonnet-5-5"}' > "$fixture/user-model/opencode.json"
@@ -147,8 +173,9 @@
         const assert = require("assert");
         const intent = require("@INTENT_FILE@");
         const cli = require("./fixture/disabled/cli.json");
-        const otherManagedPlugins = intent[1].plugins.filter((plugin) => !plugin.startsWith("vimcode@git+https://github.com/oribarilan/vimcode.git"));
-        assert.deepEqual(cli.plugins, ["-" + intent[1].plugins.find((plugin) => plugin.startsWith("vimcode@git+https://github.com/oribarilan/vimcode.git#")), {package: "local-plugin", options: {enabled: false}}, ...otherManagedPlugins]);
+        const [vimcode] = intent[1].replacePluginPrefixes;
+        const otherManagedPlugins = intent[1].plugins.filter((plugin) => plugin !== vimcode.replacement);
+        assert.deepEqual(cli.plugins, ["-" + vimcode.replacement, {package: "local-plugin", options: {enabled: false}}, ...otherManagedPlugins]);
         assert.equal(cli.mouse, false);
       '
       rm "$fixture/cli.json"

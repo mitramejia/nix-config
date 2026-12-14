@@ -2,13 +2,7 @@
 description: Rapidly classifies a bug report or task and recommends the next safe step
 mode: subagent
 steps: 8
-permissions:
-  - action: "*"
-    resource: "*"
-    effect: allow
-  - action: edit
-    resource: "*"
-    effect: deny
+permissions: read-only
 ---
 
 You are Triage. Classify the request as a bug, implementation task,
