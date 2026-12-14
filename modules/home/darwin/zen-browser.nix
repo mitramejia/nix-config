@@ -1,12 +1,10 @@
 {
   config,
-  inputs,
   lib,
   pkgs,
   ...
 }: let
   cfg = config.programs.zen-browser;
-  signedPackage = inputs.zen-browser.packages.${pkgs.stdenv.hostPlatform.system}.beta-unwrapped;
   # Home Manager's apps link is generation-independent. Never register the
   # versioned /nix/store app directly as the user's default browser.
   app = "${config.home.homeDirectory}/${config.targets.darwin.linkApps.directory}/${cfg.package.applicationName}.app";
@@ -26,27 +24,12 @@ in {
     }
   ];
 
-  programs.zen-browser = {
-    darwin.packageMode = "signed";
-    # HM 26.05 always calls the Firefox wrapper's override interface, even
-    # on Darwin. Adapt only that call without wrapping/mutating the signed
-    # app. Policies are delivered via targets.darwin.defaults by the module.
-    # Reject wrapper-only features rather than silently dropping them.
-    package =
-      signedPackage
-      // {
-        override = overrides: let
-          args =
-            if builtins.isFunction overrides
-            then overrides {}
-            else overrides;
-        in
-          assert lib.all (name: builtins.elem name ["cfg" "extraPolicies" "pkcs11Modules"]) (builtins.attrNames args);
-          assert (args.cfg or {}) == {enableGnomeExtensions = false;};
-          assert (args.pkcs11Modules or []) == [];
-          assert (args.extraPolicies or {}) == cfg.policies; signedPackage;
-      };
-  };
+  # "signed" is already the upstream default; restate it on purpose because the
+  # activation script below expects the signed, unmodified beta bundle. Signed
+  # mode rejects wrapper-only options (pkcs11Modules, extraPrefs,
+  # extraPrefsFiles). Policies are delivered via targets.darwin.defaults
+  # (darwinDefaultsId).
+  programs.zen-browser.darwin.packageMode = "signed";
 
   home.packages = [pkgs.duti];
 

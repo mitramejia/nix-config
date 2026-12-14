@@ -26,7 +26,7 @@ group = "skills"
 type = "fetch"
 
 [inputs.darwin]
-url = "github:nix-darwin/nix-darwin/nix-darwin-26.05"
+url = "github:nix-darwin/nix-darwin/nix-darwin-26.11"
 group = "core"
 
 [inputs.darwin.follows]
@@ -53,7 +53,7 @@ group = "browser"
 nixpkgs = "nixpkgs"
 
 [inputs.home-manager]
-url = "github:nix-community/home-manager/release-26.05"
+url = "github:nix-community/home-manager/release-26.11"
 group = "core"
 
 [inputs.home-manager.follows]
@@ -100,7 +100,7 @@ url = "github:zhaofengli-wip/nix-homebrew"
 group = "homebrew"
 
 [inputs.nixpkgs]
-url = "github:nixos/nixpkgs/nixos-26.05"
+url = "github:nixos/nixpkgs/nixos-26.11"
 group = "core"
 
 [inputs.nixpkgs-unstable]
@@ -108,7 +108,7 @@ url = "github:nixos/nixpkgs/nixpkgs-unstable"
 group = "core"
 
 [inputs.nixvim]
-url = "github:nix-community/nixvim/nixos-26.05"
+url = "github:nix-community/nixvim/nixos-26.11"
 group = "core"
 
 [inputs.nixvim.follows]
@@ -143,7 +143,7 @@ group = "desktop"
 type = "fetch"
 
 [inputs.stylix]
-url = "github:danth/stylix/release-26.05"
+url = "github:danth/stylix/release-26.11"
 group = "desktop"
 
 [inputs.stylix.follows]
@@ -181,13 +181,6 @@ group = "tools"
 type = "fetch"
 tag = "v{version}"
 frozen = "4a42ea1b8edc2c5e5259089f4ee8a1f11f8a4e37"
-
-[inputs.scmpuff]
-url = "github:mroth/scmpuff"
-group = "tools"
-type = "fetch"
-tag = "v{version}"
-frozen = "a3a421ed20655c0ff20dd7319c66da48cb42c5bb"
 
 [inputs.xtool]
 url = "https://github.com/xtool-org/xtool/releases/download/{tag}/xtool-x86_64.AppImage"

@@ -4,12 +4,12 @@
     "ardia": "github:Yucklys/ardia-flake",
     "claude-desktop": "github:poeck/claude-desktop-nix-flake",
     "cursor-plugins": "github:cursor/plugins",
-    "darwin": "github:nix-darwin/nix-darwin/nix-darwin-26.05",
+    "darwin": "github:nix-darwin/nix-darwin/nix-darwin-26.11",
     "direnv-instant": "github:Mic92/direnv-instant",
     "expo-skills": "github:expo/skills",
     "firefox-addons": "git+https://gitlab.com/rycee/nur-expressions.git?dir=pkgs/firefox-addons&ref=master",
     "herdr-auto-title": "github:kryptamine/herdr-auto-title",
-    "home-manager": "github:nix-community/home-manager/release-26.05",
+    "home-manager": "github:nix-community/home-manager/release-26.11",
     "homebrew-bundle": "github:homebrew/homebrew-bundle",
     "homebrew-cask": "github:homebrew/homebrew-cask",
     "homebrew-core": "github:homebrew/homebrew-core",
@@ -18,15 +18,14 @@
     "mattpocock-skills": "github:mattpocock/skills",
     "nix-flatpak": "github:gmodena/nix-flatpak",
     "nix-homebrew": "github:zhaofengli-wip/nix-homebrew",
-    "nixpkgs": "github:nixos/nixpkgs/nixos-26.05",
+    "nixpkgs": "github:nixos/nixpkgs/nixos-26.11",
     "nixpkgs-unstable": "github:nixos/nixpkgs/nixpkgs-unstable",
-    "nixvim": "github:nix-community/nixvim/nixos-26.05",
+    "nixvim": "github:nix-community/nixvim/nixos-26.11",
     "noctalia": "github:noctalia-dev/noctalia-shell",
     "noctalia-community-plugins": "github:noctalia-dev/community-plugins",
     "noctalia-greeter": "github:noctalia-dev/noctalia-greeter",
     "noctalia-official-plugins": "github:noctalia-dev/official-plugins",
-    "scmpuff": "github:mroth/scmpuff",
-    "stylix": "github:danth/stylix/release-26.05",
+    "stylix": "github:danth/stylix/release-26.11",
     "superwhisper": "github:superultrainc/superwhisper-linux-releases",
     "vim-herdr-navigation": "github:paulbkim-dev/vim-herdr-navigation",
     "vimcode": "github:oribarilan/vimcode",
@@ -77,9 +76,10 @@
     "type": "github",
     "owner": "nix-darwin",
     "repo": "nix-darwin",
-    "rev": "d31953cf55f9027a56e9be938daf5db8c5655663",
-    "narHash": "sha256-53jIZEWNh96irEXhsMZFoNhLJgGSU3nYl1i4wFQHAsU=",
-    "lastModified": 1792800221
+    "rev": "c1aad647490cfae6c4228ca0e1f475ae34a90191",
+    "narHash": "sha256-RpQgyPtFW4L4zZZYpK9+lYGLnEv7MmT4BhuyOrfdN6E=",
+    "lastModified": 1797252468,
+    "public": true
   },
   "direnv-instant": {
     "type": "github",
@@ -138,9 +138,9 @@
     "type": "github",
     "owner": "nix-community",
     "repo": "home-manager",
-    "rev": "8427ce843886296bcba163ed3c6ed4368a676362",
-    "narHash": "sha256-x/SIRUpSU0EhjeubHPUexVVUCHiPXn2sgLF+W106x8M=",
-    "lastModified": 1796054176,
+    "rev": "3be7d9ff828ecc71ea5f1228ccaa235e59c510a0",
+    "narHash": "sha256-zybrwawu3muLEEEariE7Jb8cQQV/UyjmL5q3OzTJVmU=",
+    "lastModified": 1797052598,
     "public": true
   },
   "homebrew-bundle": {
@@ -231,9 +231,9 @@
     "type": "github",
     "owner": "nixos",
     "repo": "nixpkgs",
-    "rev": "d80303f81960ce9fb2a936d5346dc2d84b847b6f",
-    "narHash": "sha256-qKfKNbrQdLlr6oLhAnLBy0DauTxLahtUDAolnDLX+2s=",
-    "lastModified": 1796961681,
+    "rev": "ff8c1669a92f2e940794464130164ea73ed8c9a6",
+    "narHash": "sha256-8pBgmprtVWV3hA7J31K7NwHl9W8G9B27mjrBEAHa/yM=",
+    "lastModified": 1797089183,
     "public": true
   },
   "nixpkgs-unstable": {
@@ -249,9 +249,9 @@
     "type": "github",
     "owner": "nix-community",
     "repo": "nixvim",
-    "rev": "a147e2f72d833e2b5f3e02201828678b8f988435",
-    "narHash": "sha256-/68HOOjh3Tb4GuOxKh4lgqAHOZhxa1IB2uKaafXQtwU=",
-    "lastModified": 1797148173,
+    "rev": "ab37930d067069ce5ae18d656a5b4a6d0633e207",
+    "narHash": "sha256-HmyZv0gA+w9Du7Ki9pIEyZxY95Zk/Ps9loizCNszQ+8=",
+    "lastModified": 1796144114,
     "public": true
   },
   "noctalia": {
@@ -298,28 +298,14 @@
     },
     "public": true
   },
-  "scmpuff": {
-    "type": "github",
-    "owner": "mroth",
-    "repo": "scmpuff",
-    "rev": "a3a421ed20655c0ff20dd7319c66da48cb42c5bb",
-    "narHash": "sha256-PrnZYk0moWH46AT5njQPk7kVOQaktwVbOGMAX307tyY=",
-    "lastModified": 1776708564,
-    "archive": {
-      "hash": "sha256-NKW7bgFNxPKXTFMIGvuPApX9EYupmm5CLSYtprboWCc=",
-      "outHash": "sha256-9R39YuKw8sT5BaOh5Wr4HUyTShe/qQ5DNXwb3VZ6bdY="
-    },
-    "public": true,
-    "tag": "v0.7.0",
-    "version": "0.7.0"
-  },
   "stylix": {
     "type": "github",
     "owner": "danth",
     "repo": "stylix",
-    "rev": "dfb8f93ee16d817811363b26c64d9e59bec03c5b",
-    "narHash": "sha256-/odhJRZ0iueFk7Ik25/KTZJlgjtNPdzZPdG7KO2FWhM=",
-    "lastModified": 1791578552
+    "rev": "c8a6be49c0593703dc865c8b139ca3d50ffac451",
+    "narHash": "sha256-buVxjx9JBaAM7XKRxfGqdIn92XEVZ1hJ29mRWmKWcLw=",
+    "lastModified": 1796787155,
+    "public": true
   },
   "superwhisper": {
     "type": "github",
