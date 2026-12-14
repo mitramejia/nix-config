@@ -25,7 +25,30 @@
       readOnly = lib.any (i: builtins.elemAt header i == "  - action: edit" && builtins.elem "    effect: deny" (ruleFields i)) (lib.range 0 (end - 1));
     };
   # Vendor-neutral prompts commit or review; Claude never lets them edit files.
-  fromPrompt = path: fromMarkdown path // {format = "prompt"; readOnly = true;};
+  fromPrompt = path:
+    fromMarkdown path
+    // {
+      format = "prompt";
+      readOnly = true;
+    };
+  # Claude Code 2.1.334 agent front matter cannot scope Bash by command: there is
+  # no permissions block, and a `Bash(...)` entry in `tools` or `disallowedTools`
+  # is read as the bare tool name, so it removes the shell outright. The
+  # read-only agents' shell contract is therefore enforced by the PreToolUse gate
+  # in ./bash-gate.py, which reads this list; `disallowedTools` below still
+  # covers the editing tools. Commands named here are left to Claude Code's own
+  # validators, which reject write-capable flags such as `git diff --output=`.
+  readOnlyCommands = ["git status" "git diff" "git log" "git show" "rg"];
+  # The reviewer compares against a base and reads the pull request it reviews.
+  reviewerCommands = readOnlyCommands ++ ["git merge-base" "git rev-parse" "gh pr view" "gh pr diff"];
+  bashGate = {
+    scout = readOnlyCommands;
+    planner = readOnlyCommands;
+    triage = readOnlyCommands;
+    nix-reviewer = readOnlyCommands;
+    mobile-reviewer = readOnlyCommands;
+    pr-reviewer = reviewerCommands;
+  };
   sources =
     lib.mapAttrs (_: fromMarkdown) (agentFiles ../opencode/agents ".md")
     // lib.mapAttrs (_: fromPrompt) (agentFiles ../agents/prompts ".md");
@@ -42,7 +65,9 @@
     ${lib.optionalString agent.readOnly "disallowedTools: [Edit, Write, NotebookEdit]"}
     ---
     ${adaptBody agent.body}'';
-in {
-  inherit sources agentFiles;
-  agents = lib.mapAttrs render sources;
-}
+in
+  assert lib.assertMsg (lib.all (name: (sources.${name} or null) != null && sources.${name}.readOnly) (builtins.attrNames bashGate))
+  "The Bash gate must name only read-only agents."; {
+    inherit sources agentFiles bashGate;
+    agents = lib.mapAttrs render sources;
+  }
