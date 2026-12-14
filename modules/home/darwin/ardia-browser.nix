@@ -13,15 +13,14 @@ in {
     if [ -n "''${DRY_RUN:-}" ]; then
       echo "Would set Ardia (${browserBundleId}) as the HTTP/HTTPS/HTML/XHTML handler."
     elif [ ! -d ${lib.escapeShellArg app} ]; then
-      echo "Ardia: ${app} is missing; the ardia cask must be installed first." >&2
-      exit 1
+      echo "Ardia: ${app} is missing; skipping default-browser setup." >&2
     else
       actualId=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' ${lib.escapeShellArg "${app}/Contents/Info.plist"})
       if [ "$actualId" != ${lib.escapeShellArg browserBundleId} ]; then
-        echo "Ardia: unexpected application bundle identifier: $actualId" >&2
-        exit 1
+        echo "Ardia: unexpected bundle identifier $actualId; skipping default-browser setup." >&2
+      else
+        ${lib.concatMapStringsSep "\n        " (h: "run ${duti} -s ${lib.escapeShellArg browserBundleId} ${lib.escapeShellArg h} all || echo ${lib.escapeShellArg "Ardia: could not set ${h}; confirm in System Settings > Desktop & Dock."} >&2") handlers}
       fi
-      ${lib.concatMapStringsSep "\n      " (h: "run ${duti} -s ${lib.escapeShellArg browserBundleId} ${lib.escapeShellArg h} all") handlers}
     fi
   '';
 }

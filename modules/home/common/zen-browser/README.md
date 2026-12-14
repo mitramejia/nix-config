@@ -52,6 +52,9 @@ defaults domain, not a modified application bundle. Keep this adapter until the
 pinned Home Manager can handle the signed package directly; do not upgrade all
 of Home Manager just to remove it.
 
+The default browser is set by `browser*` in `modules/variables.nix` (currently Ardia).
+The handler step below only runs when `browserBundleId` is Zen's.
+
 On a later, approved activation, Home Manager links the app at
 `~/Applications/Home Manager Apps/Zen Browser (Beta).app`, verifies its bundle ID,
 registers that stable path and uses `duti` for **only** HTTP, HTTPS, HTML and XHTML.
