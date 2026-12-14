@@ -3,11 +3,22 @@ const path = require("path");
 const [configDir, intentPath] = process.argv.slice(2);
 const intent = JSON.parse(fs.readFileSync(intentPath, "utf8"));
 // These configs carry MCP credentials and server URLs, like the mcp-secrets
-// cache the launcher writes under umask 077. Create them owner-only, and
-// tighten a file an earlier activation or OpenCode left world-readable.
+// cache the launcher writes under umask 077. Write a 0600 temporary file in the
+// same directory and rename it over the target, so the content is never visible
+// at a looser mode, even briefly, and an existing loose file is replaced.
 const write = (configPath, value) => {
-  fs.writeFileSync(configPath, JSON.stringify(value, null, 2) + "\n", {mode: 0o600});
-  fs.chmodSync(configPath, 0o600);
+  const temporary = configPath + "." + process.pid + ".tmp";
+  const descriptor = fs.openSync(temporary, "wx", 0o600);
+  try {
+    fs.writeSync(descriptor, JSON.stringify(value, null, 2) + "\n");
+    fs.fchmodSync(descriptor, 0o600);
+  } catch (error) {
+    fs.closeSync(descriptor);
+    fs.unlinkSync(temporary);
+    throw error;
+  }
+  fs.closeSync(descriptor);
+  fs.renameSync(temporary, configPath);
 };
 // Reuse the pinned release's exact V1 command names, not guessed renames.
 const keybindSource = fs.readFileSync("@UPSTREAM_SOURCE@/packages/tui/src/config/v1/keybind.ts", "utf8");

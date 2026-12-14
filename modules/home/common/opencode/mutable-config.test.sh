@@ -1,6 +1,13 @@
       fixture="$PWD/fixture"
       mkdir "$fixture"
       @RECONCILER@ "$fixture" @INTENT_FILE@
+      # Even under a permissive umask the file is created 0600, with no
+      # temporary file left behind.
+      mkdir "$fixture/umask"
+      (umask 000; @RECONCILER@ "$fixture/umask" @INTENT_FILE@)
+      test "$(stat -c %a "$fixture/umask/opencode.json")" = 600
+      test "$(stat -c %a "$fixture/umask/cli.json")" = 600
+      test -z "$(ls -A "$fixture/umask" | grep '\.tmp$' || true)"
       node -e '
         const assert = require("assert");
         const fs = require("fs");
