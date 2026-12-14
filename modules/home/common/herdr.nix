@@ -60,6 +60,8 @@ in {
         auto_switch = true;
         dark_name = "catppuccin";
         light_name = "catppuccin-latte";
+        # Vivid accent so the focused pane border stands out from dim ones.
+        custom.accent = "#cba6f7";
       };
 
       ui = {
@@ -67,7 +69,8 @@ in {
         copy_on_select = true;
         confirm_close = false;
         prompt_new_tab_name = false;
-        pane_borders = true;
+        pane_borders = "always";
+        pane_outer_borders = true;
         pane_scrollbars = false;
         pane_gaps = true;
         hide_tab_bar_when_single_tab = false;
