@@ -5,7 +5,19 @@
   pkgs,
   unstablePkgs,
   ...
-}: {
+}: let
+  # The ardia flake's wrapper execs lib/ardia/chrome directly, skipping
+  # ardia-launch. Since 0.2.51 the launcher must pick the ozone platform, share
+  # the Wayland display and point Chromium at ~/.config/ardia, or the app host
+  # refuses to start. NixOS allows user namespaces, so the launcher's sandbox
+  # check passes and it just execs the browser.
+  ardia = inputs.ardia.packages.${pkgs.stdenv.hostPlatform.system}.ardia.overrideAttrs (old: let
+    from = "makeWrapper $out/lib/ardia/chrome ";
+  in {
+    postFixup = assert pkgs.lib.assertMsg (pkgs.lib.hasInfix from old.postFixup) "ardia: wrapper target changed upstream; revisit the ardia-launch override.";
+      builtins.replaceStrings [from] ["makeWrapper $out/lib/ardia/ardia-launch "] old.postFixup;
+  });
+in {
   programs = {
     _1password = {
       enable = true;
@@ -49,7 +61,7 @@
       # 1Password verifies Zen against the inner browser binary name.
       zen
       .zen-beta-wrapped
-      # Ardia's wrapper execs its Chromium binary, which runs as `chrome`.
+      # Ardia's wrapper execs ardia-launch, which execs the Chromium binary `ardia`.
       ardia
       chrome
     '';
@@ -90,7 +102,7 @@
       ninja # Build system
       brightnessctl # Brightness control
       chromium # Web browser
-      inputs.ardia.packages.${pkgs.stdenv.hostPlatform.system}.ardia
+      ardia # Web browser (default)
       discord # Chat and voice communication
       virt-viewer # Virtual machine viewer
       swappy # Screenshot editor
