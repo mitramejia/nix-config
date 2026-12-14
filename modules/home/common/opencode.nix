@@ -26,6 +26,43 @@
       prReviewer.body}
   '';
   upstreamPackage = unstablePkgs.opencode;
+  # nixpkgs no longer exposes the workspace node_modules as a passthru; it only ships the bun
+  # cache (bunDeps). Rebuild the workspace install from that cache, keeping the root and
+  # packages/*/node_modules layout that the plugin checks copy from.
+  nodeModules = unstablePkgs.stdenvNoCC.mkDerivation {
+    pname = "opencode-node-modules";
+    inherit (upstreamPackage) version src;
+    nativeBuildInputs = [
+      unstablePkgs.bun
+      unstablePkgs.nodejs
+      unstablePkgs.writableTmpDirAsHomeHook
+      unstablePkgs.zstd
+    ];
+    dontBuild = true;
+    configurePhase = ''
+      runHook preConfigure
+      export BUN_INSTALL_CACHE_DIR="$(mktemp -d)"
+      tar --zstd --no-same-owner -xf "${upstreamPackage.bunDeps}/bun-cache.tar.zst" -C "$BUN_INSTALL_CACHE_DIR"
+      bun install \
+        --filter './' \
+        --filter './packages/app' \
+        --filter './packages/cli' \
+        --filter './packages/desktop' \
+        --filter './packages/plugin' \
+        --offline \
+        --frozen-lockfile \
+        --ignore-scripts
+      patchShebangs node_modules
+      patchShebangs packages/*/node_modules
+      runHook postConfigure
+    '';
+    installPhase = ''
+      runHook preInstall
+      # Copy the whole tree: bun's workspace links are relative symlinks into packages/*.
+      cp -a . "$out"
+      runHook postInstall
+    '';
+  };
   routerFiles = import ./opencode/model-router/files.nix;
   # ID of the 1Password "Production" Environment holding the Gmail MCP OAuth
   # client. `op run --environment` takes an ID, not a name. Empty disables it.
@@ -83,10 +120,11 @@
       (old.passthru or {})
       // {
         inherit localPluginsCheck;
+        node_modules = nodeModules;
         sourceChecks = {inherit localPluginsCheck;};
       };
   });
-  localPluginsCheck = import ./opencode/local-plugins-check.nix {inherit pkgs unstablePkgs config upstreamPackage;};
+  localPluginsCheck = import ./opencode/local-plugins-check.nix {inherit pkgs unstablePkgs config upstreamPackage nodeModules;};
   json = pkgs.formats.json {};
   mcp = import ./mcp-servers.nix;
   mcpServers = (import ./opencode-mcp-servers.nix {inherit lib;}).opencode;
