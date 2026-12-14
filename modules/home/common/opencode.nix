@@ -44,6 +44,26 @@
   # ID of the 1Password "Production" Environment holding the Gmail MCP OAuth
   # client. `op run --environment` takes an ID, not a name. Empty disables it.
   opEnvironmentId = "daoxqqnewmomp3yzataoul5jq4";
+  # Starts a command with the Google OAuth client secret from 1Password. OpenCode
+  # resolves `{env:...}` while loading its config, so the variable has to exist
+  # before the process starts. `op run` injects it per launch: nothing is cached
+  # on disk and a rotated secret is picked up on the next start. The GitHub token
+  # does not need this; the github-gh-auth plugin supplies it. If 1Password is
+  # missing, locked or denied, OpenCode still starts, only without the secret.
+  withMcpSecrets = pkgs.writeShellScript "with-mcp-secrets" (
+    if opEnvironmentId == ""
+    then ''exec "$@"''
+    else ''
+      if [ -z "''${OPENCODE_MCP_SECRETS:-}" ] && command -v op >/dev/null 2>&1; then
+        if timeout 60 op run --environment ${opEnvironmentId} --no-masking -- true >/dev/null 2>&1; then
+          export OPENCODE_MCP_SECRETS=1
+          exec op run --environment ${opEnvironmentId} --no-masking -- "$@"
+        fi
+        echo "opencode: could not load MCP secrets from 1Password; Google MCP servers will not sign in." >&2
+      fi
+      exec "$@"
+    ''
+  );
   launcher = pkgs.writeShellApplication {
     name = "oc";
     runtimeInputs = [opencodePackage];
@@ -56,40 +76,7 @@
       # headroom_retrieve, as OpenCode does. Keep streaming on a dedicated
       # proxy so the override only applies to OpenCode.
       export HEADROOM_NO_CCR_RESPONSE_HANDLING=1
-      ${lib.optionalString (opEnvironmentId != "") ''
-        # MCP secrets live in 1Password: the Gmail OAuth client
-        # (GMAIL_MCP_CLIENT_ID, GMAIL_MCP_CLIENT_SECRET) in an Environment, and
-        # the GitHub PAT (GITHUB_PAT_TOKEN) in the item the 1Password `gh` shell
-        # plugin uses. Copy them once into a private cache so oc never needs
-        # 1Password afterwards. Only a missing cache triggers op, which may ask
-        # to unlock 1Password; whatever it can't fetch is left out.
-        mcp_env="''${XDG_CONFIG_HOME:-$HOME/.config}/opencode/mcp-secrets.env"
-        if [ ! -s "$mcp_env" ] && command -v op >/dev/null 2>&1; then
-          mkdir -p "$(dirname "$mcp_env")"
-          mcp_tmp="$(umask 077 && mktemp "$mcp_env.XXXXXX")"
-          # shellcheck disable=SC2016
-          op run --environment ${opEnvironmentId} --no-masking -- bash -c '
-            [ -n "''${GMAIL_MCP_CLIENT_ID:-}" ] && [ -n "''${GMAIL_MCP_CLIENT_SECRET:-}" ] &&
-              printf "GMAIL_MCP_CLIENT_ID=%q\nGMAIL_MCP_CLIENT_SECRET=%q\n" \
-                "$GMAIL_MCP_CLIENT_ID" "$GMAIL_MCP_CLIENT_SECRET"
-          ' >>"$mcp_tmp" 2>/dev/null || true
-          if github_pat="$(op plugin run -- gh auth token 2>/dev/null)" && [ -n "$github_pat" ]; then
-            printf "GITHUB_PAT_TOKEN=%q\n" "$github_pat" >>"$mcp_tmp"
-          fi
-          unset github_pat
-          if [ -s "$mcp_tmp" ]; then
-            mv "$mcp_tmp" "$mcp_env"
-          else
-            rm -f "$mcp_tmp"
-          fi
-        fi
-        if [ -s "$mcp_env" ]; then
-          set -a
-          # shellcheck source=/dev/null
-          . "$mcp_env"
-          set +a
-        fi
-      ''}      exec headroom wrap opencode --port 18788 -- "$@"
+      exec ${withMcpSecrets} headroom wrap opencode --port 18788 -- "$@"
     '';
   };
   opencodePackage = upstreamPackage.overrideAttrs (old: {
@@ -113,7 +100,7 @@
       type = "remote";
       url = "https://aws-mcp.us-east-2.api.aws/mcp?oauth=initialize";
     }) "AWS MCP must use the OAuth endpoint without configured credentials.";
-  assert lib.assertMsg (mcpServers.gmail.url == mcp.catalog.gmail.url && mcpServers.gmail.oauth.client_id == "{env:GMAIL_MCP_CLIENT_ID}" && mcpServers.gmail.oauth.client_secret == "{env:GMAIL_MCP_CLIENT_SECRET}") "Gmail MCP must use Google's endpoint with environment-provided OAuth client credentials.";
+  assert lib.assertMsg (mcpServers.gmail.url == mcp.catalog.gmail.url && lib.hasSuffix ".apps.googleusercontent.com" mcpServers.gmail.oauth.client_id && mcpServers.gmail.oauth.client_secret == "{env:GMAIL_MCP_CLIENT_SECRET}") "Gmail MCP must use Google's endpoint with a literal client ID and an environment-provided secret.";
   assert lib.assertMsg (mcpServers.drive.url == mcp.catalog.drive.url && mcpServers.sheets.url == mcp.catalog.sheets.url && mcpServers.drive.oauth.client_id == mcpServers.gmail.oauth.client_id && mcpServers.sheets.oauth.client_secret == "{env:GMAIL_MCP_CLIENT_SECRET}") "Drive and Sheets MCP must use Google's endpoints with the shared Workspace OAuth client.";
   assert lib.assertMsg (mcpServers.github.oauth == false && mcpServers.github.headers.Authorization == "Bearer {env:GITHUB_PAT_TOKEN}" && mcpServers.context7.headers.CONTEXT7_API_KEY == "{env:CONTEXT7_API_KEY}") "MCP adapters must retain GitHub and Context7 authentication.";
   assert lib.assertMsg (builtins.all (servers: !(servers ? statsig) && !(servers ? sequential-thinking)) [mcp.catalog mcpServers]) "Removed MCP servers must remain absent from the catalog and adapters.";

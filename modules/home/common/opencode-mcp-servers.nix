@@ -9,8 +9,10 @@
   );
   # One redirect URI serves every Google Workspace server, so the OAuth client
   # needs no extra callback registration.
+  # The client ID is public by design (Google puts it in every authorization
+  # URL); only the secret stays in 1Password and the environment.
   googleOAuth = scope: {
-    client_id = "{env:GMAIL_MCP_CLIENT_ID}";
+    client_id = "8315025857-tlcijo6hi9uibnn3j411d2p9pt7mmmer.apps.googleusercontent.com";
     client_secret = "{env:GMAIL_MCP_CLIENT_SECRET}";
     inherit scope;
     callback_port = 19876;
