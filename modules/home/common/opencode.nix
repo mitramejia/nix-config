@@ -18,6 +18,66 @@
       - action: edit
         resource: "*"
         effect: deny
+      # edit covers only the edit, write and patch tools, so shell still reaches
+      # sed -i, tee, redirects and git apply. Ask for every command, then allow
+      # the read-only ones a review runs. Never deny shell: one deny rule makes
+      # OpenCode hard-fail any command its scanner cannot analyze.
+      - action: shell
+        resource: "*"
+        effect: ask
+      # RTK rewrites some of these to `rtk <command>`, a separate resource.
+      - action: shell
+        resource: "git status *"
+        effect: allow
+      - action: shell
+        resource: "git diff *"
+        effect: allow
+      - action: shell
+        resource: "git log *"
+        effect: allow
+      - action: shell
+        resource: "git show *"
+        effect: allow
+      - action: shell
+        resource: "git merge-base *"
+        effect: allow
+      - action: shell
+        resource: "git rev-parse *"
+        effect: allow
+      - action: shell
+        resource: "rg *"
+        effect: allow
+      - action: shell
+        resource: "gh pr view *"
+        effect: allow
+      - action: shell
+        resource: "gh pr diff *"
+        effect: allow
+      - action: shell
+        resource: "rtk git status *"
+        effect: allow
+      - action: shell
+        resource: "rtk git diff *"
+        effect: allow
+      - action: shell
+        resource: "rtk git log *"
+        effect: allow
+      - action: shell
+        resource: "rtk git show *"
+        effect: allow
+      - action: shell
+        resource: "rtk rg *"
+        effect: allow
+      - action: shell
+        resource: "rtk gh pr view *"
+        effect: allow
+      - action: shell
+        resource: "rtk gh pr diff *"
+        effect: allow
+      # A redirect writes files through an otherwise read-only command.
+      - action: shell
+        resource: "*>*"
+        effect: ask
     ---
 
     ${builtins.replaceStrings
