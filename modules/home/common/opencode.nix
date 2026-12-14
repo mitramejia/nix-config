@@ -58,10 +58,10 @@
     '';
     installPhase = ''
       runHook preInstall
+      # Copy the whole tree: bun's workspace links are relative symlinks into packages/*.
       cp -a . "$out"
       runHook postInstall
     '';
-    passthru = {inherit (upstreamPackage) bunDeps;};
   };
   routerFiles = import ./opencode/model-router/files.nix;
   # ID of the 1Password "Production" Environment holding the Gmail MCP OAuth
@@ -119,7 +119,7 @@
     passthru =
       (old.passthru or {})
       // {
-        inherit localPluginsCheck nodeModules;
+        inherit localPluginsCheck;
         node_modules = nodeModules;
         sourceChecks = {inherit localPluginsCheck;};
       };
