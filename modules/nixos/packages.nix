@@ -63,7 +63,6 @@ in {
       .zen-beta-wrapped
       # Ardia's wrapper execs ardia-launch, which execs the Chromium binary `ardia`.
       ardia
-      chrome
     '';
     mode = "0755";
   };
