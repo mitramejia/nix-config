@@ -59,10 +59,14 @@ for name, extra in shared["agents"].items():
     assert {"action": "shell", "resource": "*", "effect": "ask"} in rules, name
     assert not any(r["action"] == "shell" and r["effect"] == "deny" for r in rules), name
     allowed = [r["resource"] for r in rules if r["action"] == "shell" and r["effect"] == "allow"]
-    assert allowed == [f"{c} *" for c in commands] + [f"rtk {c} *" for c in commands], name
+    assert allowed == [r for c in commands for r in (c, f"{c} *")] + [
+        r for c in commands for r in (f"rtk {c}", f"rtk {c} *")
+    ], name
     # Every operator that can reach a resource OpenCode's scanner cannot split.
     asks = [r["resource"] for r in rules if r["action"] == "shell" and r["effect"] == "ask"]
-    assert asks == ["*"] + [f"*{operator}*" for operator in shared["guards"]], name
+    assert asks == ["*"] + [f"*{operator}*" for operator in shared["guards"] + shared["flags"]], name
+# The generated policy the hook reads is built from this same guards/flags list.
+assert shared["guards"] and shared["flags"] and len(set(shared["guards"])) == len(shared["guards"])
 # The reviewer prompt is read-only and gated; the commit prompt needs git commit.
 assert "pr-reviewer" in gate and "commit-staged" not in gate
 reviewer = manifest["agents"]["pr-reviewer"]

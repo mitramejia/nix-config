@@ -61,7 +61,7 @@ in
     agents = lib.mapAttrs render sources;
     # Both adapters' view of the shared rule set, for the agent check.
     readOnly = {
-      inherit (readOnlyPermissions) commands guards agents marker;
+      inherit (readOnlyPermissions) commands guards flags agents marker;
       rules = lib.mapAttrs (name: _: readOnlyPermissions.rulesFor name) readOnlyPermissions.agents;
     };
   }

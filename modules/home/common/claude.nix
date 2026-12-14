@@ -43,7 +43,10 @@
   # Claude Code reads hooks from a settings file the owner also edits, so the
   # gate is merged in like RTK's rewrite hook rather than owned outright.
   bashGateScript = ./claude/bash-gate.py;
-  bashGatePolicy = (pkgs.formats.json {}).generate "claude-bash-gate-policy.json" rendered.bashGate;
+  bashGatePolicy = (pkgs.formats.json {}).generate "claude-bash-gate-policy.json" {
+    inherit (rendered.readOnly) guards flags;
+    agents = rendered.bashGate;
+  };
   bashGateCommand = [
     "${pkgs.python3}/bin/python3"
     "${bashGateScript}"

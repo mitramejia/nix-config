@@ -17,38 +17,57 @@ the rest of it.
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import stat
 import sys
 import tempfile
 
-# Operators that can carry a second command. A command holding any of these is
-# never allowed by a read-only prefix, matching the OpenCode profiles' guards.
-OPERATORS = (">", ";", "|", "&", "`", "$(", "\n")
 # RTK's own PreToolUse hook rewrites `git diff` to `rtk git diff`; either order
 # of the two hooks must gate the same command.
 WRAPPERS = ("rtk",)
 
 
 def decide(payload, policy):
-    """Return a hookSpecificOutput dict, or None to leave the call to Claude."""
+    """Return a hookSpecificOutput dict, or None to leave the call to Claude.
+
+    `policy` is {"guards": [...], "flags": [...], "agents": {name: [prefix]}},
+    rendered from the same Nix lists the OpenCode profiles use. Any input that
+    is not the expected shape asks rather than raising.
+    """
+    if not isinstance(payload, dict):
+        return ask("the hook payload is not a JSON object")
     if payload.get("hook_event_name") != "PreToolUse" or payload.get("tool_name") != "Bash":
         return None
-    allowed = policy.get(payload.get("agent_type"))
+    agent = payload.get("agent_type")
+    if agent is not None and not isinstance(agent, str):
+        return ask("the agent type is not a string")
+    tool_input = payload.get("tool_input")
+    if not isinstance(tool_input, dict):
+        return ask("the Bash input is not an object")
+    allowed = policy["agents"].get(agent) if agent is not None else None
     if allowed is None:
         return None
-    command = payload.get("tool_input", {}).get("command")
+    command = tool_input.get("command")
     if not isinstance(command, str):
         return ask("the Bash input carries no command string")
-    if any(operator in command for operator in OPERATORS):
+    if any(guard in command for guard in policy["guards"]):
         return ask("a shell operator can run a command outside this agent's read-only set")
     words = command.split()
+    if any(forbidden(word, policy["flags"]) for word in words):
+        return ask("this option can run a program or write a file")
     while words and words[0] in WRAPPERS:
         words = words[1:]
     bare = " ".join(words)
     if any(bare == prefix or bare.startswith(prefix + " ") for prefix in allowed):
         return None
     return ask("this agent is read-only and may run only: " + ", ".join(allowed))
+
+
+def forbidden(word, flags):
+    """True for a flag token, spelled whole, with `=`, or as git's long-option abbreviation."""
+    name = word.split("=", 1)[0]
+    return any(name == flag or (len(name) >= 5 and flag.startswith(name)) for flag in flags)
 
 
 def ask(reason):
@@ -66,13 +85,15 @@ def hook(policy_path):
         payload = json.loads(sys.stdin.read())
         policy = json.loads(Path(policy_path).read_text())
         decision = decide(payload, policy)
-    except (OSError, ValueError):
-        # Fail closed: an unreadable payload or policy must not silently widen.
+    except Exception:
+        # Fail closed with an explicit ask: Claude Code blocks only on exit 2,
+        # so a crash would otherwise let the command through unprompted.
         decision = ask("the read-only Bash gate could not evaluate this command")
     print(json.dumps(decision if decision is not None else {}))
 
 
-SCRIPT = "bash-gate.py"
+# The gate's own store copy: /nix/store/<hash>-bash-gate.py, run as `... hook`.
+OWN_SCRIPT = re.compile(r"/nix/store/[0-9a-z]{32}-bash-gate\.py")
 
 
 def owned(handler):
@@ -84,9 +105,10 @@ def owned(handler):
         argv = shlex.split(value)
     except ValueError:
         return False
-    # Match this script by file name only, never an arbitrary command mentioning
-    # it. A store copy carries a hash prefix, so accept that spelling too.
-    return any(Path(word).name == SCRIPT or Path(word).name.endswith(f"-{SCRIPT}") for word in argv)
+    return any(
+        OWN_SCRIPT.fullmatch(word) and argv[index + 1 : index + 2] == ["hook"]
+        for index, word in enumerate(argv)
+    )
 
 
 def install(settings, command):
@@ -158,7 +180,8 @@ if __name__ == "__main__":
         try:
             install(sys.argv[2], sys.argv[3:])
         except (OSError, ValueError) as error:
-            # Leave a settings file we do not own byte-for-byte intact, and say so.
-            print(f"Claude Bash gate: leaving {sys.argv[2]} unchanged: {error}", file=sys.stderr)
+            # Leave a settings file we do not own byte-for-byte intact, but fail
+            # loudly: without the hook the read-only agents' shell is ungated.
+            raise SystemExit(f"Claude Bash gate NOT installed; {sys.argv[2]} left unchanged: {error}")
     else:
         raise SystemExit(f"unknown subcommand: {sys.argv[1]}")

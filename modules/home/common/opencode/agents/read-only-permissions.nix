@@ -45,9 +45,27 @@
     "$("
     "`"
     "\n"
+    # Process substitution and zsh glob qualifiers run a command inside an
+    # argument: `rg x <(touch f)`, `rg x =(touch f)`, `rg x *(e:cmd:)`.
+    "<("
+    "=("
+    "(e:"
+    "(+"
+  ];
+  # Options that make an allowed command run a program or write a file, though
+  # no shell operator appears: `rg --pre cmd`, `git log --output=file`,
+  # `git diff --ext-diff`. Matched as a substring here, so `--pretty` also asks.
+  flags = [
+    "--pre"
+    "--pre-glob"
+    "--output"
+    "--ext-diff"
+    "--textconv"
+    "--no-index"
   ];
   commandsFor = name: commands ++ agents.${name};
   rule = action: resource: effect: {inherit action resource effect;};
+  inherit (lib) concatMap;
   rulesFor = name: let
     allowed = commandsFor name;
   in
@@ -56,12 +74,15 @@
       (rule "edit" "*" "deny")
       (rule "shell" "*" "ask")
     ]
-    ++ map (command: rule "shell" "${command} *" "allow") allowed
+    # The bare command is its own resource: `rg *` does not match plain `rg`.
+    ++ concatMap (command: [(rule "shell" command "allow") (rule "shell" "${command} *" "allow")]) allowed
     # RTK rewrites a command before the shell tool asserts permissions, so
     # `git diff` arrives as `rtk git diff`: a separate resource needing its own
     # rule, or every allowed command would prompt.
-    ++ map (command: rule "shell" "rtk ${command} *" "allow") allowed
-    ++ map (operator: rule "shell" "*${operator}*" "ask") guards;
+    ++ concatMap (command: [(rule "shell" "rtk ${command}" "allow") (rule "shell" "rtk ${command} *" "allow")]) allowed
+    # Last match wins, so these follow every allow.
+    ++ map (operator: rule "shell" "*${operator}*" "ask") guards
+    ++ map (flag: rule "shell" "*${flag}*" "ask") flags;
   comment = text: lib.concatMapStringsSep "\n" (line: "  # ${line}") (lib.splitString "\n" text);
   renderRule = item: ''
     ${"  "}- action: ${builtins.toJSON item.action}
@@ -74,7 +95,7 @@
       sed -i, tee, redirects and git apply. Ask for every command, then allow
       the read-only ones this agent runs. Never deny shell: one deny rule makes
       OpenCode hard-fail any command its scanner cannot analyze.'';
-    "git status *" = "RTK rewrites each of these to `rtk <command>`, a separate resource.";
+    "git status" = "RTK rewrites each of these to `rtk <command>`, a separate resource.";
     "*>*" = ''
       OpenCode splits a compound command into one resource per command, so a
       pipeline or an `&&` chain already asks on the half the rules above do not
@@ -94,6 +115,7 @@ in {
     agents
     commands
     commandsFor
+    flags
     guards
     rulesFor
     yamlFor
