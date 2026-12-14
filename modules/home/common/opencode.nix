@@ -7,101 +7,14 @@
   ...
 }: let
   prReviewer = (import ./claude/agents.nix {inherit lib;}).sources.pr-reviewer;
+  readOnlyPermissions = import ./opencode/agents/read-only-permissions.nix {inherit lib;};
+  # The reviewer has no profile of its own: its prompt is shared with Claude, so
+  # its front matter is assembled here from the same rule set as the others.
   prReviewerAgent = pkgs.writeText "opencode-pr-reviewer.md" ''
     ---
     description: ${builtins.toJSON prReviewer.description}
     mode: subagent
-    permissions:
-      - action: "*"
-        resource: "*"
-        effect: allow
-      - action: edit
-        resource: "*"
-        effect: deny
-      # edit covers only the edit, write and patch tools, so shell still reaches
-      # sed -i, tee, redirects and git apply. Ask for every command, then allow
-      # the read-only ones a review runs. Never deny shell: one deny rule makes
-      # OpenCode hard-fail any command its scanner cannot analyze.
-      - action: shell
-        resource: "*"
-        effect: ask
-      # RTK rewrites some of these to `rtk <command>`, a separate resource.
-      - action: shell
-        resource: "git status *"
-        effect: allow
-      - action: shell
-        resource: "git diff *"
-        effect: allow
-      - action: shell
-        resource: "git log *"
-        effect: allow
-      - action: shell
-        resource: "git show *"
-        effect: allow
-      - action: shell
-        resource: "git merge-base *"
-        effect: allow
-      - action: shell
-        resource: "git rev-parse *"
-        effect: allow
-      - action: shell
-        resource: "rg *"
-        effect: allow
-      - action: shell
-        resource: "gh pr view *"
-        effect: allow
-      - action: shell
-        resource: "gh pr diff *"
-        effect: allow
-      - action: shell
-        resource: "rtk git status *"
-        effect: allow
-      - action: shell
-        resource: "rtk git diff *"
-        effect: allow
-      - action: shell
-        resource: "rtk git log *"
-        effect: allow
-      - action: shell
-        resource: "rtk git show *"
-        effect: allow
-      - action: shell
-        resource: "rtk rg *"
-        effect: allow
-      - action: shell
-        resource: "rtk gh pr view *"
-        effect: allow
-      - action: shell
-        resource: "rtk gh pr diff *"
-        effect: allow
-      # OpenCode's scanner splits a compound command into one resource per
-      # command, so a pipeline or an `&&` chain already asks on the half these
-      # rules do not allow. What it cannot split it hands over whole: a redirect
-      # stays on its command, and a command it cannot analyze at all (`alias
-      # x=y`, `compgen -C`, `set -k`, a syntax error) arrives as the entire
-      # string, which a read-only prefix above would otherwise approve. Ask for
-      # every operator that can carry a second command into such a resource.
-      - action: shell
-        resource: "*>*"
-        effect: ask
-      - action: shell
-        resource: "*;*"
-        effect: ask
-      - action: shell
-        resource: "*|*"
-        effect: ask
-      - action: shell
-        resource: "*&*"
-        effect: ask
-      - action: shell
-        resource: "*$(*"
-        effect: ask
-      - action: shell
-        resource: "*`*"
-        effect: ask
-      - action: shell
-        resource: "*\n*"
-        effect: ask
+    ${readOnlyPermissions.yamlFor "pr-reviewer"}
     ---
 
     ${builtins.replaceStrings
@@ -109,6 +22,23 @@
       ["" "~/.config/opencode/skills"]
       prReviewer.body}
   '';
+  # A checked-in profile carries one `permissions: read-only` line; expand it
+  # here so the six read-only profiles cannot drift from the shared rule set.
+  expandReadOnlyAgent = name: let
+    source = builtins.readFile (./opencode/agents + "/${name}.md");
+  in
+    assert lib.assertMsg (lib.hasInfix "\n${readOnlyPermissions.marker}\n" source)
+    "The ${name} profile must declare `${readOnlyPermissions.marker}`.";
+      pkgs.writeText "opencode-${name}.md" (builtins.replaceStrings
+        [readOnlyPermissions.marker]
+        [(readOnlyPermissions.yamlFor name)]
+        source);
+  agentFile = file: let
+    name = lib.removeSuffix ".md" file;
+  in
+    if readOnlyPermissions.agents ? ${name} && name != "pr-reviewer"
+    then expandReadOnlyAgent name
+    else ./opencode/agents + "/${file}";
   upstreamPackage = unstablePkgs.opencode;
   routerFiles = import ./opencode/model-router/files.nix;
   # ID of the 1Password "Production" Environment holding the Gmail MCP OAuth
@@ -377,7 +307,7 @@ in {
 
     xdg.configFile =
       lib.mapAttrs' (name: source: lib.nameValuePair "opencode/${name}" {inherit source;})
-      (lib.mapAttrs' (file: _: lib.nameValuePair "agents/${file}" (./opencode/agents + "/${file}"))
+      (lib.mapAttrs' (file: _: lib.nameValuePair "agents/${file}" (agentFile file))
         (lib.filterAttrs (file: type: type == "regular" && lib.hasSuffix ".md" file) (builtins.readDir ./opencode/agents))
         // {
           "agents/pr-reviewer.md" = prReviewerAgent;
