@@ -48,7 +48,7 @@ class Integration(unittest.TestCase):
         self.run_reconciler()
         self.assertEqual(before, self.snapshot())
         self.assertFalse((self.home / ".claude").exists())
-        self.assertIn("1.2.1", subprocess.check_output(
+        self.assertIn("1.3.0", subprocess.check_output(
             [executable, "--version"], text=True
         ))
         env = {**os.environ, "HOME": str(self.home),

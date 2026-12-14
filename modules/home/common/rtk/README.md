@@ -1,11 +1,12 @@
 # Global RTK
 
-The shared Home Manager module selects RTK 1.2.1 from the existing unstable
+The shared Home Manager module selects RTK 1.3.0 from the existing unstable
 lock on Linux and Darwin. Stable still provides 0.41.0. Runtime and OpenCode
 plugin checks use the same package; no flake input is updated.
 
-Release evidence: [v1.2.1](https://github.com/rtk-ai/rtk/releases/tag/v1.2.1),
-published 2026-11-19. Integration contracts were checked against the tagged
+Release evidence: [v1.3.0](https://github.com/rtk-ai/rtk/releases/tag/v1.3.0).
+Integration contracts are exercised by `rtk-global-integration` against the
+selected binary. Earlier source review targeted the tagged
 `src/hooks/constants.rs`, `src/hooks/hook_cmd.rs`, and
 `docs/guide/getting-started/supported-agents.md`.
 

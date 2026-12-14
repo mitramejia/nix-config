@@ -5,9 +5,9 @@
   unstablePkgs,
   ...
 }: let
-  # Stable has 0.41.0. The existing unstable lock already pins upstream v1.2.1
-  # (2026-11-19), including source and Cargo hashes; no second package set.
-  package = assert lib.assertMsg (unstablePkgs.rtk.version == "1.2.1") "Review RTK hooks and tests before updating the pinned release.";
+  # Stable has 0.41.0. The existing unstable lock already pins upstream v1.3.0
+  # (reviewed 2026-12-13), including source and Cargo hashes; no second package set.
+  package = assert lib.assertMsg (unstablePkgs.rtk.version == "1.3.0") "Review RTK hooks and tests before updating the pinned release.";
     unstablePkgs.rtk;
   check =
     pkgs.runCommand "rtk-global-integration" {
