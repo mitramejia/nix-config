@@ -12,6 +12,14 @@ gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
 
 POLICY = {"scout": ["git status", "git diff", "git log", "git show", "rg"]}
+# A store copy of the script carries a hash prefix; the merge must still see it
+# as its own entry, or every activation would append another copy.
+STORE_COMMAND = [
+    "/nix/store/aaa-python3-env/bin/python3",
+    "/nix/store/bbb-bash-gate.py",
+    "hook",
+    "/nix/store/ccc-claude-bash-gate-policy.json",
+]
 
 
 def payload(command, agent="scout", tool="Bash"):
@@ -95,7 +103,7 @@ class Install(unittest.TestCase):
             return json.loads(path.read_text())
 
     def test_creates_the_entry(self):
-        merged = self.merge(None, ["/store/python", "/store/bash-gate.py", "hook", "/store/policy.json"])
+        merged = self.merge(None, STORE_COMMAND)
         entries = merged["hooks"]["PreToolUse"]
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["matcher"], "Bash")
@@ -109,27 +117,28 @@ class Install(unittest.TestCase):
                     {"matcher": "Bash", "hooks": [{"type": "command", "command": "/old/rtk hook claude"}]},
                     {
                         "matcher": "Bash",
-                        "hooks": [{"type": "command", "command": "/old/python /old/bash-gate.py hook /old/p.json"}],
+                        "hooks": [
+                            {"type": "command", "command": "/nix/store/old-python3 /nix/store/old-bash-gate.py hook /nix/store/old-p.json"}
+                        ],
                     },
                 ]
             },
         }
-        merged = self.merge(before, ["/new/python", "/new/bash-gate.py", "hook", "/new/p.json"])
+        merged = self.merge(before, STORE_COMMAND)
         entries = merged["hooks"]["PreToolUse"]
         commands = [handler["command"] for entry in entries for handler in entry["hooks"]]
         self.assertEqual(merged["permissions"], {"allow": ["mcp__codegraph__*"]})
         self.assertIn("/old/rtk hook claude", commands)
         self.assertEqual(sum("bash-gate.py" in command for command in commands), 1)
-        self.assertIn("/new/bash-gate.py", commands[-1])
+        self.assertIn("/nix/store/bbb-bash-gate.py", commands[-1])
 
     def test_is_idempotent(self):
-        command = ["/store/python", "/store/bash-gate.py", "hook", "/store/policy.json"]
-        once = self.merge(None, command)
+        once = self.merge(None, STORE_COMMAND)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "settings.json"
             path.write_text(json.dumps(once))
-            gate.install(str(path), command)
-            gate.install(str(path), command)
+            gate.install(str(path), STORE_COMMAND)
+            gate.install(str(path), STORE_COMMAND)
             self.assertEqual(json.loads(path.read_text()), once)
 
     def test_refuses_a_non_object_settings_file(self):
@@ -137,7 +146,7 @@ class Install(unittest.TestCase):
             path = Path(directory) / "settings.json"
             path.write_text("[]")
             with self.assertRaises(ValueError):
-                gate.install(str(path), ["/store/python", "/store/bash-gate.py", "hook", "/p.json"])
+                gate.install(str(path), STORE_COMMAND)
 
 
 if __name__ == "__main__":
