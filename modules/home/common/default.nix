@@ -6,6 +6,7 @@
     ./decision-model-server.nix
     ./direnv.nix
     ./eza.nix
+    ./fastfetch.nix
     ./gh.nix
     ./ghostty.nix
     ./git.nix
