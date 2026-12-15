@@ -2,27 +2,30 @@
 colorize_icons = false
 
 [bar.default]
-background_opacity = 0.0
-capsule = true
+background_opacity = 1.0
+shadow = false
+border_width = 0.0
+capsule = false
 capsule_border = "primary_container"
 capsule_border_width = 0.5
 capsule_opacity = 0.79999998211860657
-capsule_padding = 16.0
+capsule_padding = 12.0
 capsule_thickness = 0.99999998137354851
-center = [ "media", "volume" ]
+center = [ "clock" ]
 compositor_blur = false
-end = [ "tray", "headroom", "notifications", "clock" ]
+end = [ "tray", "headroom", "bluetooth", "network", "volume", "cpu", "notifications", "session" ]
 font_family = "Inter"
 font_scale = 0.99999998509883881
-margin_edge = 8
+margin_edge = 0
 margin_ends = 0
-margin_opposite_edge = 8
-padding = 16
+margin_opposite_edge = 0
+padding = 12
 radius = 0
 scale = 1.0000000074505806
-start = [ "session", "workspaces", "spacer_monitor", "ram", "cpu", "temp", "sysmon" ]
-thickness = 46
-widget_spacing = 8
+start = [ "launcher", "workspaces" ]
+thickness = 30
+widget_spacing = 12
+hover_highlight = true
 
 [calendar]
 enabled = true
@@ -233,6 +236,10 @@ colorize_icons = false
 auto_update = "none"
 enabled = [ "noctalia/translator", "ayagmar/headroom", "weinguyen/opencode-companion", "noctalia/timer" ]
 
+[shell.animation]
+enabled = true
+speed = 1.25
+
 [shell]
 avatar_path = "/home/mitra/profile.jpg"
 font_family = "Inter"
@@ -242,14 +249,28 @@ screen_time_enabled = true
 settings_show_advanced = true
 
     [shell.launcher]
+    # Omarchy/Walker style: one centered search box over a plain result list.
+    layout = "simple"
+    categories = false
+    category_icons_only = true
     colorize_icons = false
+    compact = false
+    default_view = "all"
     search_position = "top"
     show_app_actions = true
     show_app_origin_indicator = false
     show_session_button = false
+    show_settings_button = false
+    sort_by_usage = true
     track_usage = true
 
         [shell.launcher.providers.session]
+        global = false
+
+        [shell.launcher.providers.windows]
+        global = true
+
+        [shell.launcher.providers.calculator]
         global = true
 
     [shell.panel]
@@ -309,22 +330,28 @@ colorize_icons = false
 type = "ayagmar/headroom:usage"
 
 [widget.clock]
-format = "{:%A, %b %d at %-I:%M %p}"
+format = "{:%A %H:%M}"
+tooltip_format = "{:%A, %B %d, %Y}"
+
+    [widget.clock.actions]
+    left = "panel-toggle control-center calendar"
 
 [widget.cpu]
 enabled = true
 show_value = true
 visualization = "none"
+peek = true
 
 [widget.media]
 hide_when_idle = true
 hide_when_no_media = true
-max_length = 280
+max_length = 220
 
 [widget.ram]
 enabled = true
 show_value = true
 visualization = "none"
+peek = true
 
 [widget.spacer_monitor]
 length = 32
@@ -334,6 +361,7 @@ type = "spacer"
 enabled = true
 stat = "gpu_usage"
 visualization = "none"
+peek = true
 
 [widget.taskbar]
 colorize_icons = false
@@ -342,6 +370,10 @@ colorize_icons = false
 enabled = true
 show_value = true
 visualization = "none"
+peek = true
+
+[widget.notifications]
+hide_when_no_unread = true
 
 [widget.tray]
 colorize_icons = false
@@ -349,6 +381,8 @@ drawer = true
 
 [widget.workspaces]
 colorize_icons = false
-empty_color = "tertiary"
+empty_color = "on_surface_variant"
+occupied_color = "on_surface"
+labels_only_when_occupied = false
 scale = 1.0
 style = "minimal"
