@@ -81,6 +81,17 @@ discovered, so add their model IDs under `providers.<id>.models` in
 `opencode.json`; activation retains user-added models and resets the rest of
 each owned provider.
 
+On NixOS, `oc-unsloth` runs `unsloth start opencode` with `oc` as the OpenCode
+binary. Unsloth supplies the `unsloth-studio` provider, API key, model and
+context length for that session only, and the session defaults to the loaded
+model; `oc-unsloth --as-subagent` keeps the usual default model and only adds
+the local model to the picker and as `@unsloth`. Extra arguments go to Unsloth,
+then OpenCode: `oc-unsloth unsloth/Qwen4-35B-A3B-GGUF:UD-IQ2_XS` loads a model
+when Studio is not running. Headroom replaces Unsloth's inline
+`OPENCODE_CONFIG_CONTENT`, so only settings in Unsloth's session file apply. A
+stale `UNSLOTH_API_KEY` in the environment overrides the automatic key and is
+rejected, so leave it unset for a local server.
+
 ## Agents and routing
 
 Home Manager installs every Markdown file in `agents/`; the install list is
