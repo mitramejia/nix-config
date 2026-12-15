@@ -16,6 +16,7 @@
     "hyprland": "github:hyprwm/Hyprland",
     "hyprmod": "github:BlueManCZ/hyprmod",
     "mattpocock-skills": "github:mattpocock/skills",
+    "multica-desktop": "https://github.com/multica-ai/multica/releases/download/{tag}/multica-desktop-{version}-linux-x86_64.AppImage",
     "nix-flatpak": "github:gmodena/nix-flatpak",
     "nix-homebrew": "github:zhaofengli-wip/nix-homebrew",
     "nixpkgs": "github:nixos/nixpkgs/nixos-26.05",
@@ -207,6 +208,14 @@
       "outHash": "sha256-ORU/eGhPU389IayeLENpiTHwO8WBfvOZzuZIAN/emgw="
     },
     "public": true
+  },
+  "multica-desktop": {
+    "type": "fixed",
+    "url": "https://github.com/multica-ai/multica/releases/download/v0.15.1/multica-desktop-0.15.1-linux-x86_64.AppImage",
+    "sha256": "sha256-s9LXaoCgWe9AlxCFlCNFrjRcLRGDxxBSU1h/mi1utm8=",
+    "unpack": "file",
+    "tag": "v0.15.1",
+    "version": "0.15.1"
   },
   "nix-flatpak": {
     "type": "github",

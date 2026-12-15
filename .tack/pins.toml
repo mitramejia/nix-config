@@ -197,6 +197,14 @@ unpack = "file"
 tag = "{version}"
 tags_from = "github:xtool-org/xtool"
 
+[inputs.multica-desktop]
+url = "https://github.com/multica-ai/multica/releases/download/{tag}/multica-desktop-{version}-linux-x86_64.AppImage"
+group = "desktop"
+type = "fixed"
+unpack = "file"
+tag = "v{version}"
+tags_from = "github:multica-ai/multica"
+
 # Share flake-parts across pins. nixpkgs and systems stay per-pin: hyprland
 # brings Linux-only systems and its own cache-matched nixpkgs.
 [all_follow]
