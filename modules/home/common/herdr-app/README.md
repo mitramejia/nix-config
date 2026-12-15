@@ -3,7 +3,7 @@
 `default.nix` ports the supported TUI preferences to the desktop app: the
 Catppuccin Mocha palette and Ctrl+Space sequences for settings, detach (close
 the window, keeping terminals alive), new tab, splits, and pane navigation.
-Ctrl+Space then `:` opens the command palette. Desktop defaults remain available.
+Ctrl+Space then `x` closes the focused pane, `s` opens the space picker, `t` opens a new terminal tab, `[` searches scrollback, `H/J/K/L` resize the pane, `Shift+R` restarts the app, `Alt+1..9` focuses an agent, and `:` opens the command palette. Resize mode and last-pane have no desktop equivalent. Desktop defaults remain available.
 
 The TUI's plugins, context-aware Ctrl+h/j/k/l navigation, copy/resize modes,
 scrollback byte limit, agent resume, mouse/copy options and tab-bar placement

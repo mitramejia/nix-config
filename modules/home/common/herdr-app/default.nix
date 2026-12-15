@@ -14,18 +14,32 @@
       light = "paper";
     };
     "layouts/main.json".terminal_padding = [16 14];
-    "keys.json".global = {
-      "${prefix} ," = "app.settings";
-      "${prefix} d" = "window.close";
-      "${prefix} c" = "tab.new";
-      "${prefix} -" = "pane.split:down";
-      "${prefix} shift-|" = "pane.split:right";
-      "${prefix} h" = "pane.go:left";
-      "${prefix} j" = "pane.go:down";
-      "${prefix} k" = "pane.go:up";
-      "${prefix} l" = "pane.go:right";
-      "${prefix} shift-:" = "app.palette";
-    };
+    "keys.json".global =
+      lib.listToAttrs (map (n: {
+        name = "${prefix} alt-${toString n}";
+        value = "agent.select:${toString n}";
+      }) (lib.range 1 9))
+      // {
+        "${prefix} ," = "app.settings";
+        "${prefix} d" = "window.close";
+        "${prefix} c" = "tab.new";
+        "${prefix} -" = "pane.split:down";
+        "${prefix} shift-|" = "pane.split:right";
+        "${prefix} h" = "pane.go:left";
+        "${prefix} j" = "pane.go:down";
+        "${prefix} k" = "pane.go:up";
+        "${prefix} l" = "pane.go:right";
+        "${prefix} shift-:" = "app.palette";
+        "${prefix} x" = "pane.close";
+        "${prefix} s" = "mod.open:picker";
+        "${prefix} [" = "terminal.search";
+        "${prefix} t" = "terminal.open";
+        "${prefix} shift-r" = "app.restart";
+        "${prefix} shift-h" = "pane.resize:left";
+        "${prefix} shift-j" = "pane.resize:down";
+        "${prefix} shift-k" = "pane.resize:up";
+        "${prefix} shift-l" = "pane.resize:right";
+      };
     "themes/nix-catppuccin-mocha.json" = {
       background = "#1e1e2e";
       foreground = "#cdd6f4";
