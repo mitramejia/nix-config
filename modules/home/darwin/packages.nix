@@ -36,7 +36,7 @@
     nh
     tree
     wget
-    sapling
+    unstablePkgs.sapling
     ripgrep
     fd
     glow
