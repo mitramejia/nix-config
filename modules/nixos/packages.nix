@@ -42,7 +42,7 @@ in {
       # UWSM keeps graphical-session.target active so user services inherit
       # the Wayland session lifecycle and environment.
       withUWSM = true;
-      # Use the same current 0.56 Hyprland package Home Manager renders for.
+      # Use the same pinned Hyprland package Home Manager renders for.
       package = hyprlandPkgs.hyprland;
       portalPackage = hyprlandPkgs.xdg-desktop-portal-hyprland;
     };

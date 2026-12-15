@@ -38,11 +38,13 @@
     '';
   };
 in {
-  # Backport upstream module until Home Manager 26.05 contains it.
-  imports = [./herdr-module.nix ./herdr-app];
+  imports = [./herdr-app];
 
   programs.herdr = {
     enable = true;
+    # Herdr writes UI preferences back to config.toml; merge declared
+    # settings into the writable file instead of linking it read-only.
+    mutableSettings = true;
 
     package = herdrPackage;
 

@@ -35,6 +35,9 @@ in {
     # the tailnet, whose interface is trusted in tailscale.nix, and Avahi opens
     # its own mDNS port through `services.avahi.openFirewall`.
     firewall.enable = true;
+    # NixOS 26.11 defaults to loose; keep strict. Tailscale's
+    # useRoutingFeatures sets loose and will conflict here if enabled.
+    firewall.checkReversePath = "strict";
   };
 
   nixpkgs.config.allowUnfree = true;

@@ -1,4 +1,5 @@
 {
+  config,
   lib,
   host,
   ...
@@ -9,7 +10,8 @@
     syntaxHighlighting.enable = true;
     autosuggestion.enable = true;
     autocd = true;
-    cdpath = ["~/.local/share/src"];
+    # Home Manager 26.11 double-quotes cdpath entries, so `~` would not expand.
+    cdpath = ["${config.home.homeDirectory}/.local/share/src"];
     oh-my-zsh = {
       enable = true;
       plugins = ["git" "z" "vi-mode" "aliases" "yarn" "macos"];
@@ -42,6 +44,12 @@
       if command -v scmpuff >/dev/null 2>&1; then
         eval "$(scmpuff init -s)"
       fi
+    '';
+    # Home Manager 26.11 always manages ~/.zprofile, replacing the hand-written
+    # one that ran `brew shellenv`. Keep Homebrew for non-interactive login
+    # shells (zsh -lc).
+    profileExtra = ''
+      eval "$(brew shellenv 2>/dev/null || true)"
     '';
     shellAliases = {
       fr = "nh darwin switch --no-nom --hostname ${host.key} ${host.nixConfig}";

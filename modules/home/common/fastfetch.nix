@@ -3,7 +3,7 @@
   lib,
   ...
 }: let
-  isDarwin = pkgs.stdenv.isDarwin;
+  isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
 
   # Accent colors are ANSI palette indices, never fixed RGB, so the output
   # follows the active Ghostty theme (light Catppuccin Latte / dark Mocha).

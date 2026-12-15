@@ -1,8 +1,10 @@
 {
+  config,
   lib,
   pkgs,
   ...
 }: let
+  cliphist = config.services.cliphist.package;
   lua = lib.generators.mkLuaInline;
   modKey = key: lua ''mod .. " + ${key}"'';
   exec = command: lua "hl.dsp.exec_cmd(${builtins.toJSON command})";
@@ -63,7 +65,7 @@
     }
     trap cleanup EXIT
 
-    ${pkgs.cliphist}/bin/cliphist list > "$items_file"
+    ${cliphist}/bin/cliphist list > "$items_file"
     if [ ! -s "$items_file" ]; then
       ${pkgs.libnotify}/bin/notify-send "Clipboard history empty"
       exit 0
@@ -72,7 +74,7 @@
     selection="$(${noctaliaDmenuSelect}/bin/noctalia-dmenu-select Clipboard "$items_file" 30 || true)"
     [ -n "$selection" ] || exit 0
 
-    printf '%s' "$selection" | ${pkgs.cliphist}/bin/cliphist decode | ${pkgs.wl-clipboard}/bin/wl-copy
+    printf '%s' "$selection" | ${cliphist}/bin/cliphist decode | ${pkgs.wl-clipboard}/bin/wl-copy
     ${pkgs.coreutils}/bin/sleep 0.05
     clipboard-paste
   '';
@@ -90,7 +92,7 @@
     answer="$(${noctaliaDmenuSelect}/bin/noctalia-dmenu-select "Clear clipboard history?" "$items_file" 30 || true)"
     [ "$answer" = "Yes" ] || exit 0
 
-    ${pkgs.cliphist}/bin/cliphist wipe
+    ${cliphist}/bin/cliphist wipe
     ${pkgs.libnotify}/bin/notify-send "Clipboard history cleared."
   '';
 in {

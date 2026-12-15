@@ -1,5 +1,4 @@
 {
-  inputs,
   lib,
   pkgs,
   unstablePkgs,
@@ -28,40 +27,6 @@
         chmod +x "$out/bin/tack"
       '';
     };
-  # Stable nixpkgs lags upstream. Frozen Tack pin: bump with
-  # `tack update scmpuff`, then refresh vendorHash.
-  scmpuffPinned = pkgs.scmpuff.overrideAttrs (old: {
-    inherit (inputs.scmpuff) version;
-    src = inputs.scmpuff;
-
-    vendorHash = "sha256-Uu3tZhIoYPq4QWc63Y5cPNa+MZtFklwuZyUc0CJLlXc=";
-
-    nativeCheckInputs =
-      (old.nativeCheckInputs or [])
-      ++ (with pkgs; [
-        coreutils
-        fish
-        git
-        which
-        zsh
-      ]);
-
-    postPatch =
-      (old.postPatch or "")
-      + ''
-        substituteInPlace internal/cmd/inits/data/status_shortcuts.sh internal/cmd/inits/data/status_shortcuts.fish \
-          --replace-fail /usr/bin/env ${pkgs.coreutils}/bin/env
-      ''
-      + pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
-        # Keep nix-darwin's global zshenv from replacing the test sandbox PATH.
-        for testFile in internal/cmd/testdata/script/*.txtar; do
-          if grep -q "exec zsh -c" "$testFile"; then
-            substituteInPlace "$testFile" \
-              --replace-fail "exec zsh -c" "exec zsh -f -c"
-          fi
-        done
-      '';
-  });
 in {
   home.packages = with pkgs;
     [
@@ -83,7 +48,7 @@ in {
       alejandra
       statix
       lazydocker
-      scmpuffPinned
+      scmpuff
       act
       actionlint
       # Stable still ships devenv 2.1; use unstable for the 2.4 release.

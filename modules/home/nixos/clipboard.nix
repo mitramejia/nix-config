@@ -80,27 +80,19 @@
     # Hyprland's Lua IPC entry point with the same chord as Super+V.
     ${config.wayland.windowManager.hyprland.package}/bin/hyprctl eval ${lib.escapeShellArg pasteChord}
   '';
-
-  mkCliphistWatcher = type: description: {
-    Unit = {
-      Description = description;
-      After = ["hyprland-session.target"];
-      PartOf = ["hyprland-session.target"];
-    };
-
-    Service = {
-      ExecStart = "${pkgs.wl-clipboard}/bin/wl-paste --type ${type} --watch ${pkgs.cliphist}/bin/cliphist store";
-      Restart = "on-failure";
-    };
-
-    Install.WantedBy = ["hyprland-session.target"];
-  };
 in {
   home.packages = [
-    pkgs.cliphist
     pkgs.wl-clipboard
     clipboardPaste
   ];
+
+  # Starts with graphical-session.target, which UWSM manages.
+  services.cliphist = {
+    enable = true;
+    allowImages = true;
+    # Keep cliphist's own defaults (750 items) instead of the module's 500.
+    extraOptions = [];
+  };
 
   wayland.windowManager.hyprland.settings.bind = [
     {
@@ -126,9 +118,4 @@ in {
       ];
     }
   ];
-
-  systemd.user.services = {
-    cliphist-text = mkCliphistWatcher "text" "Clipboard history watcher for text";
-    cliphist-image = mkCliphistWatcher "image" "Clipboard history watcher for images";
-  };
 }

@@ -1,0 +1,58 @@
+diff --git a/modules/misc/dconf.nix b/modules/misc/dconf.nix
+index 8fb38706f97f..fba263592a94 100644
+--- a/modules/misc/dconf.nix
++++ b/modules/misc/dconf.nix
+@@ -162,7 +162,7 @@ in
+           if [[ -v DBUS_SESSION_BUS_ADDRESS ]]; then
+             export DCONF_DBUS_RUN_SESSION="${envCommand}"
+           else
+-            export DCONF_DBUS_RUN_SESSION="${pkgs.dbus}/bin/dbus-run-session --dbus-daemon=${pkgs.dbus}/bin/dbus-daemon ${envCommand}"
++            export DCONF_DBUS_RUN_SESSION="env GIO_USE_VFS=local ${pkgs.dbus}/bin/dbus-run-session --dbus-daemon=${pkgs.dbus}/bin/dbus-daemon ${envCommand}"
+           fi
+ 
+           if [[ -v oldGenPath ]]; then
+diff --git a/tests/default.nix b/tests/default.nix
+index b6a2970c535b..e805a188b275 100644
+--- a/tests/default.nix
++++ b/tests/default.nix
+@@ -203,6 +203,7 @@ import nmtSrc {
+           ./modules/config/i18n
+           ./modules/dbus
+           ./modules/i18n/input-method
++          ./modules/misc/dconf
+           ./modules/misc/debug
+           ./modules/misc/editorconfig
+           ./modules/misc/gtk
+diff --git a/tests/modules/misc/dconf/default.nix b/tests/modules/misc/dconf/default.nix
+new file mode 100644
+index 000000000000..4fc03055edf5
+--- /dev/null
++++ b/tests/modules/misc/dconf/default.nix
+@@ -0,0 +1 @@
++{ dconf-settings = ./settings.nix; }
+diff --git a/tests/modules/misc/dconf/settings.nix b/tests/modules/misc/dconf/settings.nix
+new file mode 100644
+index 000000000000..75fa8faf501e
+--- /dev/null
++++ b/tests/modules/misc/dconf/settings.nix
+@@ -0,0 +1,20 @@
++{
++  dconf.settings = {
++    "org/gnome/calculator" = {
++      button-mode = "programming";
++    };
++  };
++
++  dconf.databases.custom = {
++    "org/gnome/desktop/interface" = {
++      color-scheme = "prefer-dark";
++    };
++  };
++
++  nmt.script = ''
++    assertFileRegex activate \
++      'export DCONF_DBUS_RUN_SESSION="env GIO_USE_VFS=local @dbus@/bin/dbus-run-session --dbus-daemon=@dbus@/bin/dbus-daemon "'
++    assertFileRegex activate \
++      'export DCONF_DBUS_RUN_SESSION="env GIO_USE_VFS=local @dbus@/bin/dbus-run-session --dbus-daemon=@dbus@/bin/dbus-daemon env DCONF_PROFILE='
++  '';
++}

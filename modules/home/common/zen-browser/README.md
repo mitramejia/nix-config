@@ -45,12 +45,11 @@ defaults are untouched. Only the declared preferences/extensions are managed.
 
 ## macOS integration and manual acceptance
 
-Home Manager 26.05's Firefox final-package adapter expects a wrapper interface.
-The small Darwin compatibility adapter instead returns the unchanged signed
-app and rejects wrapper-only features. Policies go through the `app.zen-browser.zen`
-defaults domain, not a modified application bundle. Keep this adapter until the
-pinned Home Manager can handle the signed package directly; do not upgrade all
-of Home Manager just to remove it.
+The Darwin module only sets `darwin.packageMode = "signed"`. The Zen flake's
+module then defaults the package to the unmodified beta app and rejects
+wrapper-only options (`pkcs11Modules`, `extraPrefs`, `extraPrefsFiles`).
+Policies go through the `app.zen-browser.zen` defaults domain, not a modified
+application bundle.
 
 The default browser is set by `browser*` in `modules/variables.nix` (currently Ardia).
 The handler step below only runs when `browserBundleId` is Zen's.

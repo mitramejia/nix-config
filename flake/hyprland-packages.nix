@@ -21,13 +21,4 @@ in
     hyprland = hyprlandInputPkgs.hyprland.override {
       hyprland-guiutils = patchedHyprlandGuiutils;
     };
-    # Home Manager still overrides hyprland, which the upstream portal
-    # no longer takes. Keep Hyprland's pinned portal and its dependencies.
-    xdg-desktop-portal-hyprland =
-      hyprlandInputPkgs.xdg-desktop-portal-hyprland
-      // {
-        override = args:
-          hyprlandInputPkgs.xdg-desktop-portal-hyprland.override
-          (builtins.removeAttrs args ["hyprland"]);
-      };
   }

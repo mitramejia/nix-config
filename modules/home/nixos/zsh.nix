@@ -5,6 +5,10 @@
   lib,
   ...
 }: {
+  # Home Manager 26.11 always manages ~/.zprofile, which used to add this
+  # directory for login shells.
+  home.sessionPath = ["$HOME/.local/bin"];
+
   programs.zsh = {
     enable = true;
     dotDir = config.home.homeDirectory;

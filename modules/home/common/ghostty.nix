@@ -3,14 +3,14 @@
     enable = true;
     # The macOS application is installed by Homebrew; Home Manager owns its config.
     package =
-      if pkgs.stdenv.isDarwin
+      if pkgs.stdenv.hostPlatform.isDarwin
       then null
       else pkgs.ghostty;
     enableZshIntegration = true;
     settings = {
       font-family = "JetBrainsMono Nerd Font Mono";
       font-size =
-        if pkgs.stdenv.isDarwin
+        if pkgs.stdenv.hostPlatform.isDarwin
         then 14
         else 11.5;
       adjust-cell-width = "2%";

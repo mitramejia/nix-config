@@ -5,6 +5,8 @@
   ...
 }: let
   startupCommands = [
+    # Required: Home Manager's Hyprland systemd integration is disabled under
+    # UWSM (session.nix), so this is what exports the session environment.
     "dbus-update-activation-environment --all --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP"
     "systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP"
     "nm-applet --indicator"

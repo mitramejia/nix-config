@@ -27,10 +27,7 @@
 
   hardware = {
     # Extra Logitech Support
-    logitech.wireless = {
-      enable = true;
-      enableGraphical = true;
-    };
+    logitech.wireless.enable = true;
 
     # Bluetooth Support
     bluetooth = {
@@ -54,6 +51,9 @@
     enableRedistributableFirmware = true;
     cpu.amd.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
   };
+
+  # Solaar GUI for Logitech devices (was hardware.logitech.wireless.enableGraphical).
+  programs.solaar.enable = true;
 
   services.xserver.videoDrivers = ["amdgpu"];
   services.udev.extraRules = ''

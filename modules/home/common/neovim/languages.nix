@@ -182,7 +182,7 @@ in {
       markdown-oxide
       multimarkdown
       clang-tools
-      (ruby_3_3.withPackages (ps: [ps.ruby-lsp]))
+      (ruby_3_4.withPackages (ps: [ps.ruby-lsp]))
       stdenv.cc
       gnumake
       imagemagick
