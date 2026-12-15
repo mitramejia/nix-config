@@ -119,7 +119,6 @@ in {
       imv # Image viewer
       mpv # Media player
       tree # Directory listing tool
-      fastfetch # System info display (neofetch removed in 26.05, unmaintained upstream)
       gearlever # Distrobox manager
       pavucontrol # PulseAudio volume control
       nwg-displays # configure monitor configs via GUI

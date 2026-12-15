@@ -33,7 +33,6 @@
     htop
     iftop
     killall
-    fastfetch
     nh
     tree
     wget

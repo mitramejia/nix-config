@@ -31,6 +31,7 @@
     code-cursor
     jetbrains-toolbox
     (callPackage ./xtool.nix {source = inputs.xtool;})
+    (callPackage ./multica.nix {source = inputs.multica-desktop;})
     # Swift 6.4 packages SwiftPM separately; xtool needs swift sdk/build.
     unstablePkgs.swiftpm
     libimobiledevice

@@ -19,10 +19,8 @@
       confirm-close-surface = false;
       bell-features = "no-system,no-audio,no-attention,no-title,no-border";
       theme = "light:Catppuccin Latte,dark:Catppuccin Mocha";
-      keybind = [
-        "ctrl+insert=copy_to_clipboard"
-        "shift+insert=paste_from_clipboard"
-      ];
+      # No clipboard keybinds: ctrl+insert, shift+insert, ctrl+shift+c and
+      # ctrl+shift+v are all Ghostty defaults (`ghostty +list-keybinds`).
     };
   };
 }
