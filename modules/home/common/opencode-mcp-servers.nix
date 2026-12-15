@@ -1,4 +1,6 @@
-{lib}: let
+{
+  lib,
+}: let
   mcp = import ./mcp-servers.nix;
   catalog = mcp.catalog;
   servers = lib.genAttrs mcp.membership.opencode (
@@ -60,11 +62,12 @@ in rec {
         if server ? url
         then server
         else
-          (builtins.removeAttrs server ["args"])
+          (builtins.removeAttrs server ["args" "env"])
           // {
             type = "local";
             command = [server.command] ++ server.args;
           }
+          // lib.optionalAttrs (server ? env) {environment = server.env;}
     )
     homeManager;
 }

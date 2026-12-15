@@ -72,14 +72,11 @@ buffers every stream for clients, such as OpenCode, that offer
 
 ## Local model providers
 
-On NixOS, OpenCode's built-in `ollama` provider discovers the models served by
-the system Ollama service at `127.0.0.1:11434`; no configuration is seeded. On
-macOS, the reconciler owns two OpenAI-compatible providers for servers started
-on demand: `mlx` (MLX LM, `localhost:8888/v1`) and `omlx` (oMLX,
-`127.0.0.1:8000/v1`, key from `OMLX_API_KEY`). Neither server is
-discovered, so add their model IDs under `providers.<id>.models` in
-`opencode.json`; activation retains user-added models and resets the rest of
-each owned provider.
+On both hosts the reconciler owns one OpenAI-compatible provider, `unsloth`,
+for the Unsloth Studio API that the desktop app starts on `127.0.0.1:8888/v1`
+(key from `UNSLOTH_API_KEY`). Studio's models are not discovered, so add their
+IDs under `providers.unsloth.models` in `opencode.json`; activation retains
+user-added models and resets the rest of the provider.
 
 On NixOS, `oc-unsloth` runs `unsloth start opencode` with `oc` as the OpenCode
 binary. Unsloth supplies the `unsloth-studio` provider, API key, model and
@@ -165,16 +162,13 @@ approval prompts apply.
 ## MCP secrets
 
 `oc` starts under `op run --environment`, which injects
-`GMAIL_MCP_CLIENT_SECRET` from the 1Password Environment in `opEnvironmentId`.
+`GMAIL_MCP_CLIENT_SECRET` and `UNSLOTH_API_KEY` from the 1Password Environment in
+`opEnvironmentId`.
 Nothing is cached on disk, so a rotated secret takes effect on the next start.
 A bare `opencode` does not get the secret; export the variables yourself when
 running it directly. The OAuth client ID is public and lives in
 `opencode-mcp-servers.nix`. The GitHub token comes from `gh auth token` through
 the `github-gh-auth` plugin.
-
-If 1Password is missing, locked or denies the request (60 second limit),
-`oc` still starts OpenCode and prints a warning; only the Google servers can't
-sign in.
 
 ## Local V2 plugins
 

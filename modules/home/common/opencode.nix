@@ -42,7 +42,8 @@
   upstreamPackage = unstablePkgs.opencode;
   routerFiles = import ./opencode/model-router/files.nix;
   # ID of the 1Password "Production" Environment holding the Gmail MCP OAuth
-  # client. `op run --environment` takes an ID, not a name. Empty disables it.
+  # client and the Unsloth Studio API key. `op run --environment` takes an ID,
+  # not a name. Empty disables it.
   opEnvironmentId = "daoxqqnewmomp3yzataoul5jq4";
   # Starts a command with the Google OAuth client secret from 1Password. OpenCode
   # resolves `{env:...}` while loading its config, so the variable has to exist
@@ -93,7 +94,11 @@
   localPluginsCheck = import ./opencode/local-plugins-check.nix {inherit pkgs unstablePkgs config upstreamPackage pluginNodeModules;};
   json = pkgs.formats.json {};
   mcp = import ./mcp-servers.nix;
-  mcpServers = (import ./opencode-mcp-servers.nix {inherit lib;}).opencode;
+  mcpServers =
+    (import ./opencode-mcp-servers.nix {
+      inherit lib;
+    })
+    .opencode;
   mcpCatalogAdaptersCheck = assert lib.assertMsg (mcpServers.figma.type == "remote" && mcpServers.figma.url == mcp.catalog.figma.url) "MCP adapters must render representative remote servers.";
   assert lib.assertMsg (mcpServers.aws
     == {
@@ -131,6 +136,19 @@
         model = "claude-agent/auto";
         plugins = platform.opencode.plugins;
         mcp.servers = mcpServers;
+        # Unsloth Studio's OpenAI-compatible API, the only local model runtime.
+        # The desktop app starts it on 127.0.0.1:8888 on both hosts; requests
+        # need an sk-unsloth- key from Settings > API. Its models are not
+        # discovered, so add model IDs to this provider in opencode.json; the
+        # reconciler keeps them.
+        providers.unsloth = {
+          name = "Unsloth Studio";
+          package = "@opencode/ai/providers/openai-compatible";
+          settings = {
+            baseURL = "http://127.0.0.1:8888/v1";
+            apiKey = "{env:UNSLOTH_API_KEY}";
+          };
+        };
       }
       // {
         permissions = [

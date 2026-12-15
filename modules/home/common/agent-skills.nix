@@ -1,4 +1,5 @@
 {
+  config,
   inputs,
   lib,
   unstablePkgs,
@@ -156,6 +157,9 @@ in {
 
     programs.mcp.servers =
       lib.mkForce
-      (import ./opencode-mcp-servers.nix {inherit lib;}).homeManager;
+      (import ./opencode-mcp-servers.nix {
+        inherit lib;
+      })
+      .homeManager;
   };
 }
