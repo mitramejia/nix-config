@@ -1,4 +1,8 @@
-{pkgs, ...}: {
+{
+  host,
+  pkgs,
+  ...
+}: {
   # Only enable either docker or podman -- Not both
   virtualisation = {
     libvirtd.enable = false;
@@ -37,6 +41,12 @@
 
     podman.enable = false;
   };
+
+  # The rootless unit is a global user unit (WantedBy=default.target), so every
+  # user manager starts it, including the greeter's, where it fails at each
+  # login. Restrict it to the owner; this merges with upstream's
+  # ConditionUser=!root, and systemd requires both.
+  systemd.user.services.docker.unitConfig.ConditionUser = [host.username];
 
   programs = {
     virt-manager.enable = true;
