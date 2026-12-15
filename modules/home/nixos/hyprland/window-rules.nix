@@ -1,5 +1,9 @@
-{...}: let
+{lib, ...}: let
   rule = match: effects: {inherit match;} // effects;
+  appClasses = import ./app-classes.nix;
+  # Build an anchored alternation from a literal class list. Dots are escaped
+  # as [.] so each entry stays a literal, never a single-character wildcard.
+  classMatch = classes: "^(" + lib.concatMapStringsSep "|" (lib.replaceStrings ["."] ["[.]"]) classes + ")$";
 in {
   # Typed Nix tables become hl.window_rule calls in the 0.56 Lua backend.
   wayland.windowManager.hyprland.settings.window_rule = [
@@ -24,10 +28,9 @@ in {
       class = "^(.*jetbrains.*)$";
     } {focus_on_activate = true;})
     (rule {class = "^([Tt]hunar|org.gnome.Nautilus|[Pp]cmanfm-qt)$";} {tag = "+file-manager";})
-    (rule {class = "^(org.wezfurlong.wezterm|Alacritty|com[.]mitchellh[.]ghostty|kitty|kitty-dropterm)$";} {tag = "+terminal";})
+    (rule {class = classMatch appClasses.terminal;} {tag = "+terminal";})
     (rule {class = "^(Brave-browser(-beta|-dev|-unstable)?)$";} {tag = "+browser";})
-    (rule {class = "^(brave)$";} {tag = "+browser";})
-    (rule {class = "^(zen|zen-beta)$";} {tag = "+browser";})
+    (rule {class = classMatch appClasses.browser;} {tag = "+browser";})
     (rule {class = "^([Ff]irefox|org.mozilla.firefox|[Ff]irefox-esr)$";} {tag = "+browser";})
     (rule {class = "^([Gg]oogle-chrome(-beta|-dev|-unstable)?)$";} {tag = "+browser";})
     (rule {class = "^([Tt]horium-browser|[Cc]achy-browser)$";} {tag = "+browser";})
