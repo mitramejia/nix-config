@@ -40,10 +40,7 @@
     {
       workspace = "5";
       monitor = "DP-1";
-      startupCommands = [
-        "slack"
-        "zapzap"
-      ];
+      startupCommands = ["zapzap"];
       routes = [
         {
           tag = "im*";
