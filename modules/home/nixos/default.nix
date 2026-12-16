@@ -43,7 +43,7 @@
         hold = "none";
         toggle = "Super+Shift+F12";
       };
-      general.language = "auto";
+      general.language = "en";
     };
   };
 }
