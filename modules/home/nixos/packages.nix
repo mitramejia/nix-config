@@ -46,7 +46,6 @@
     wl-clipboard
     upower
     gvfs
-    obs-studio
     gpu-screen-recorder
     satty
     hyprpicker
