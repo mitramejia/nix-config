@@ -89,6 +89,7 @@ in {
       keys = {
         prefix = "ctrl+space";
         workspace_picker = "prefix+s";
+        goto = "prefix+tab";
         settings = "prefix+,";
         detach = "prefix+d";
         new_tab = "prefix+c";
