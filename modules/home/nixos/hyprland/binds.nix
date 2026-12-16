@@ -197,7 +197,7 @@
       (mk "Super+E" "Pick color" {exec = "hyprpicker -a";})
       (mk "Super+G" "Open GIMP" {exec = "gimp";})
       (mk "Super+Shift+G" "Open Godot" {exec = "godot4";})
-      (mk "Super+T" "Open Yazi" {exec = "${terminal} -e yazi";})
+      (mk "Super+T" "Open file manager (Nautilus)" {exec = "nautilus";})
       (mk "Super+Q" "Close active window" {closeActive = true;})
       (mk "Super+P" "Toggle pseudo tiling" {pseudo = true;})
       (mk "Super+Shift+I" "Toggle split" {layout = "togglesplit";})
