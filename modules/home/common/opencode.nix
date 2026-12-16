@@ -167,7 +167,7 @@
       plugins = platform.opencode.plugins;
       # Reconcile shared defaults for existing configs as well as new seeds.
       forceKeys = {inherit (openCodeSeed) default_agent model;};
-      removeMcpServers = ["statsig" "sequential-thinking" "aws-mcp" "serena"];
+      removeMcpServers = ["statsig" "sequential-thinking" "aws-mcp" "serena" "quickbooks"];
       seed = openCodeSeed;
     }
     {
