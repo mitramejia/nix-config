@@ -3,38 +3,38 @@ colorize_icons = false
 
 [bar.default]
 background_opacity = 1.0
-shadow = false
 border_width = 0.0
 capsule = false
 capsule_border = "primary_container"
 capsule_border_width = 0.5
-capsule_opacity = 0.79999998211860657
-capsule_padding = 12.0
-capsule_thickness = 0.99999998137354851
-center = [ "clock" ]
+capsule_fill = "on_primary"
+capsule_opacity = 0.9999999776482582
+capsule_padding = 16.0
+capsule_thickness = 0.9999999813735485
+center = [ "media", "output_volume" ]
 compositor_blur = false
-end = [ "tray", "headroom", "bluetooth", "network", "volume", "cpu", "notifications", "session" ]
+end = [ "tray", "widget", "headroom", "clock", "notifications" ]
 font_family = "Inter"
-font_scale = 0.99999998509883881
-margin_edge = 0
-margin_ends = 0
+font_scale = 0.9999999850988388
+hover_highlight = false
+margin_edge = 12
+margin_ends = 12
 margin_opposite_edge = 0
 padding = 12
-radius = 0
+radius = 12
 scale = 1.0000000074505806
-start = [ "launcher", "workspaces" ]
-thickness = 30
+shadow = true
+start = [ "session", "workspaces", "spacer_monitor", "ram", "cpu", "temp", "sysmon" ]
+thickness = 44
 widget_spacing = 12
-hover_highlight = true
 
 [calendar]
 enabled = true
 
-    [calendar.account.comun_google]
-    name = "Comun"
-    type = "google"
 
     [calendar.account.personal_google]
+    color = "primary"
+    name = "Personal"
     type = "google"
 
 [control_center]
@@ -89,7 +89,7 @@ widget_order = [
     box_height = 128.0
     box_width = 304.0
     cx = 1248.0001220703125
-    cy = 368.00003051757812
+    cy = 368.0000305175781
     output = "DP-2"
     placement_height = 2880.0
     placement_width = 1620.0
@@ -230,11 +230,20 @@ widget_order = [ "lockscreen-login-box@DP-2", "lockscreen-login-box@DP-1" ]
 [notification]
 colorize_icons = false
 
+[plugin_settings."adam-gassem/pomodoro-heatmap"]
+panel_placement = "floating"
+sound-volume = 50
+
+[plugin_settings."ayagmar/headroom"]
+provider_antigravity = "off"
+provider_codex = "off"
+refresh_minutes = 2
+
 [plugins]
 # Never fetch or update plugin code at run time; revisions come from the pinned
 # path sources appended by modules/home/nixos/noctalia.nix.
 auto_update = "none"
-enabled = [ "noctalia/translator", "ayagmar/headroom", "weinguyen/opencode-companion", "noctalia/timer" ]
+enabled = [ "noctalia/translator", "ayagmar/headroom", "noctalia/timer", "adam-gassem/pomodoro-heatmap" ]
 
 [shell]
 avatar_path = "/home/mitra/profile.jpg"
@@ -249,13 +258,12 @@ settings_show_advanced = true
     speed = 1.25
 
     [shell.launcher]
-    # Omarchy/Walker style: one centered search box over a plain result list.
-    layout = "simple"
     categories = false
     category_icons_only = true
     colorize_icons = false
     compact = false
     default_view = "all"
+    layout = "simple"
     search_position = "top"
     show_app_actions = true
     show_app_origin_indicator = false
@@ -264,13 +272,13 @@ settings_show_advanced = true
     sort_by_usage = true
     track_usage = true
 
-        [shell.launcher.providers.session]
-        global = false
-
-        [shell.launcher.providers.windows]
+        [shell.launcher.providers.calculator]
         global = true
 
-        [shell.launcher.providers.calculator]
+        [shell.launcher.providers.session]
+        global = true
+
+        [shell.launcher.providers.windows]
         global = true
 
     [shell.panel]
@@ -285,7 +293,7 @@ settings_show_advanced = true
 [theme]
 builtin = "Catppuccin"
 mode = "dark"
-pure_black_dark = true
+pure_black_dark = false
 source = "builtin"
 wallpaper_scheme = "m3-content"
 
@@ -326,11 +334,8 @@ transition_on_startup = true
 [widget.active_window]
 colorize_icons = false
 
-[widget.headroom]
-type = "ayagmar/headroom:usage"
-
 [widget.clock]
-format = "{:%A %H:%M}"
+format = "{:%A, %b %d at %-I:%M %p}"
 tooltip_format = "{:%A, %B %d, %Y}"
 
     [widget.clock.actions]
@@ -338,51 +343,58 @@ tooltip_format = "{:%A, %B %d, %Y}"
 
 [widget.cpu]
 enabled = true
+peek = true
 show_value = true
 visualization = "none"
-peek = true
+
+[widget.headroom]
+type = "ayagmar/headroom:usage"
 
 [widget.media]
 hide_when_idle = true
 hide_when_no_media = true
-max_length = 220
+max_length = 280
+
+[widget.notifications]
+hide_when_no_unread = true
 
 [widget.ram]
 enabled = true
+peek = true
 show_value = true
 visualization = "none"
-peek = true
 
 [widget.spacer_monitor]
-length = 32
+length = 38
 type = "spacer"
 
 [widget.sysmon]
 enabled = true
+peek = true
 stat = "gpu_usage"
 visualization = "none"
-peek = true
 
 [widget.taskbar]
 colorize_icons = false
 
 [widget.temp]
 enabled = true
+peek = true
 show_value = true
 visualization = "none"
-peek = true
-
-[widget.notifications]
-hide_when_no_unread = true
 
 [widget.tray]
 colorize_icons = false
 drawer = true
 
+[widget.widget]
+custom_label = "Pomodoro"
+type = "adam-gassem/pomodoro-heatmap:widget"
+
 [widget.workspaces]
 colorize_icons = false
-empty_color = "on_surface_variant"
-occupied_color = "on_surface"
+empty_color = "tertiary"
 labels_only_when_occupied = false
+occupied_color = "on_surface"
 scale = 1.0
 style = "minimal"
