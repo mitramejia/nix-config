@@ -64,12 +64,12 @@
     "type": "github",
     "owner": "cursor",
     "repo": "plugins",
-    "rev": "ddb8f8d2a0ba1b73f23431b5f03c80a3dfc6a108",
-    "narHash": "sha256-XQUH3/ZX6ZBbgRhx6F/h7C547eqPr30eeje4vzFHINA=",
-    "lastModified": 1797406399,
+    "rev": "b80c0353503f7b2561c7174015f6761968480d27",
+    "narHash": "sha256-45qh5/GnACoKlXGGwJpwagVWwfGOgjhFPBYmRRcMUs8=",
+    "lastModified": 1797446213,
     "archive": {
-      "hash": "sha256-2byzkwTtJGNNmuI4Oa86jVW6GD16x8p+n4ykjF6GHQg=",
-      "outHash": "sha256-BooKL0SCJYl69gVMAer+wZe91kwHd87ZWvhPrhrri0M="
+      "hash": "sha256-K6GUWU9Px6ODd47fZU2Jyaa0XaEaFfhavPgzswzOFJE=",
+      "outHash": "sha256-g1BT51Ja7srxRgazC6sP7RLt3+5MffeGlR5yeB3ioCI="
     },
     "public": true
   },
@@ -95,12 +95,12 @@
     "type": "github",
     "owner": "expo",
     "repo": "skills",
-    "rev": "6ec5639dbb9c75b2e5ee89ff7f0b2c1c0bae9f1f",
-    "narHash": "sha256-Dpn8CXmZ+QPC70aH2YK7vVdIH+HelLmtZguIYKMSOqA=",
-    "lastModified": 1796957942,
+    "rev": "87711f569e01165016f699b078526cea415c4562",
+    "narHash": "sha256-1r9WSrDC9O1AOK2PTe5cLqX1pY5iG8P+50LSxqUsBRY=",
+    "lastModified": 1797446941,
     "archive": {
-      "hash": "sha256-F6RN3kXTkq4BMEg3enDj6xfuXrx8QdvIXKRr06v2zxQ=",
-      "outHash": "sha256-3963PgoD09RCAA4x729G31mGEzGufsyATkQbifUZbFw="
+      "hash": "sha256-/q0zHOHfC023pTbcxlEHatbKaLRzbc+P7aB7WRWrZFU=",
+      "outHash": "sha256-SzL2NNQYiwpzF0ToG2bnjH/EZ0S5jvhnzGVA8VTmcuQ="
     },
     "public": true
   },
