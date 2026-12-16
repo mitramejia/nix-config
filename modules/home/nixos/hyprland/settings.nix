@@ -54,8 +54,8 @@ in {
       decoration = {
         rounding = 12;
         rounding_power = 2;
-        active_opacity = 0.97;
-        inactive_opacity = 0.94;
+        active_opacity = 0.99;
+        inactive_opacity = 0.97;
         fullscreen_opacity = 1.0;
         blur = {
           enabled = true;
