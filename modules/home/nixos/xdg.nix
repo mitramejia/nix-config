@@ -36,6 +36,9 @@
 
   slackDesktopFile = "slack.desktop";
   slackMimeTypes = ["x-scheme-handler/slack"];
+
+  fileManagerDesktopFile = "org.gnome.Nautilus.desktop";
+  fileManagerMimeTypes = ["inode/directory"];
 in {
   xdg = {
     desktopEntries.imv = {
@@ -64,6 +67,7 @@ in {
         (defaultAssociations imvMimeTypes imvDesktopFile)
         // (defaultAssociations browserMimeTypes browserDesktopFile)
         // (defaultAssociations slackMimeTypes slackDesktopFile)
+        // (defaultAssociations fileManagerMimeTypes fileManagerDesktopFile)
         // mimeDefaultApplications;
     };
     portal = {
