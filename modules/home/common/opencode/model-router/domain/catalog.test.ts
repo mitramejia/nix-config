@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { aliasBacking, candidates, familyOf, tierOf, versionedName, type CatalogModel } from "./catalog"
+import { aliasBacking, candidates, familyCandidate, familyOf, tierOf, versionedName, type CatalogModel } from "./catalog"
 
 function model(id: string, overrides: Partial<CatalogModel> = {}): CatalogModel {
   return {
@@ -65,6 +65,19 @@ test("Sonnet backs the alias when available, else the first family", () => {
   expect(aliasBacking(ids("opus", "sonnet", "haiku"), "claude-agent")?.id).toBe("sonnet")
   expect(aliasBacking(ids("opus", "haiku"), "claude-agent")?.id).toBe("opus")
   expect(aliasBacking([], "claude-agent")).toBeUndefined()
+})
+
+test.each([
+  ["the band's own family", ["opus", "sonnet", "haiku"], "opus", "opus"],
+  ["the nearest family below", ["sonnet", "haiku"], "opus", "sonnet"],
+  ["the nearest family above", ["opus", "sonnet"], "haiku", "sonnet"],
+  ["the harder family on a tie", ["opus", "haiku"], "sonnet", "opus"],
+  ["the prose family itself", ["sonnet", "claude-fable-5-2[1m]"], "fable", "claude-fable-5-2[1m]"],
+  ["nothing for an absent prose family", ["opus", "sonnet"], "fable", undefined],
+  ["nothing when no family is a reasoning tier", ["claude-fable-5-2[1m]"], "sonnet", undefined],
+] as const)("familyCandidate resolves to %s", (_name, available, wanted, expected) => {
+  const pool = candidates(available.map((id) => model(id)), false, "claude-agent")
+  expect(familyCandidate(pool, wanted, "claude-agent")?.id).toBe(expected)
 })
 
 test("display names gain the version their ID carries", () => {

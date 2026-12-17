@@ -43,6 +43,7 @@ const open = "open-models" as ProviderID
 const byProvider = <T>(...entries: [ProviderID, T][]): Record<ProviderID, T> => Object.fromEntries(entries) as Record<ProviderID, T>
 const catalogs: ProviderCatalogs = byProvider(["claude-agent", providerCatalogs["claude-agent"]], [open, {
   families: ["large", "medium", "small"],
+  difficultyFamilies: ["small", "medium", "large"],
   effortSetting: "effort",
   release: (id: string) => {
     const match = /^open-(large|medium|small)$/.exec(id)

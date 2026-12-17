@@ -24,11 +24,16 @@ export type Release = Readonly<{ family: string; version: readonly number[] }>
 
 // How one provider's models are read. Adding a provider is an entry in `providerCatalogs`, not new branching.
 export type ProviderCatalog = Readonly<{
-  // Model families in tier order, which is also the order the classifier sees them in. Families at the same
+  // Model families in tier order, which is also the order the alias offers them in. Families at the same
   // position in two providers are the same tier, so a failover substitutes one for the other.
   families: readonly string[]
   // The family that backs the provider's alias when available; else the first available family does.
   backingFamily?: string
+  // The family each difficulty band routes to, from routine to hard. Not `families`: that is failover tier
+  // order and lists every family, including ones that are not reasoning tiers.
+  difficultyFamilies: readonly [string, string, string]
+  // The family a task that produces prose routes to, whatever its difficulty; none means no override.
+  proseFamily?: string
   // The variant setting whose presence makes a variant an effort.
   effortSetting: string
   // A standard release's family and version; undefined for snapshots, previews, specialists and unknown IDs.
@@ -49,7 +54,11 @@ function claudeRelease(id: string): Release | undefined {
 }
 
 export const providerCatalogs: ProviderCatalogs = {
-  "claude-agent": { families: ["opus", "sonnet", "haiku", "fable"], backingFamily: "sonnet", effortSetting: "effort", release: claudeRelease },
+  "claude-agent": {
+    families: ["opus", "sonnet", "haiku", "fable"], backingFamily: "sonnet",
+    difficultyFamilies: ["haiku", "sonnet", "opus"], proseFamily: "fable",
+    effortSetting: "effort", release: claudeRelease,
+  },
 }
 
 export const familyOf = (provider: ProviderID, id: string, catalogs: ProviderCatalogs = providerCatalogs): string | undefined =>
@@ -79,6 +88,31 @@ export function aliasBacking(
   const { backingFamily } = catalogs[provider]
   return available.find((candidate) => backingFamily !== undefined && familyOf(provider, candidate.id, catalogs) === backingFamily)
     ?? available[0]
+}
+
+// The candidate a wanted family routes to: that family's own when the alias considers one, else the nearest
+// family in difficulty order. A tie escalates, because under-serving a hard task costs more than over-serving
+// an easy one. A family outside that order, such as the prose family, has no neighbours: it resolves to itself
+// or to nothing, leaving the caller to fall back to the difficulty band.
+export function familyCandidate(
+  available: readonly Candidate[],
+  family: string,
+  provider: ProviderID,
+  catalogs: ProviderCatalogs = providerCatalogs,
+): Candidate | undefined {
+  const order = catalogs[provider]?.difficultyFamilies ?? []
+  const wanted = order.indexOf(family)
+  const search = wanted < 0
+    ? [family]
+    : order
+      .map((name, index) => ({ name, index }))
+      .sort((a, b) => Math.abs(a.index - wanted) - Math.abs(b.index - wanted) || b.index - a.index)
+      .map(({ name }) => name)
+  for (const name of search) {
+    const candidate = available.find((item) => familyOf(provider, item.id, catalogs) === name)
+    if (candidate) return candidate
+  }
+  return undefined
 }
 
 export function candidates(
