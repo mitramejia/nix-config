@@ -1,0 +1,62 @@
+# Launch a Toolbox-managed JetBrains IDE.
+# Usage: jetbrains-launch <command> <product-code> [args...]
+#
+# Toolbox records every install in state.json, keyed by product code. Reading
+# it avoids hardcoded paths and does not depend on Toolbox's optional
+# "generate shell scripts" setting, which can be switched off or wiped.
+
+set -euo pipefail
+
+if [ "$#" -lt 2 ]; then
+  echo "Usage: jetbrains-launch <command> <product-code> [args...]" >&2
+  exit 2
+fi
+
+command_name="$1"
+product_code="$2"
+shift 2
+
+case "$(uname -s)" in
+Darwin) toolbox_dir="$HOME/Library/Application Support/JetBrains/Toolbox" ;;
+*) toolbox_dir="${XDG_DATA_HOME:-$HOME/.local/share}/JetBrains/Toolbox" ;;
+esac
+state_file="$toolbox_dir/state.json"
+
+if [ ! -r "$state_file" ]; then
+  echo "$command_name: no Toolbox state at $state_file; open JetBrains Toolbox once." >&2
+  exit 1
+fi
+
+location="$(jq -r --arg code "$product_code" \
+  '[.tools[] | select(.productCode == $code)][0].installLocation // empty' \
+  "$state_file")"
+
+if [ -z "$location" ]; then
+  echo "$command_name: not installed in JetBrains Toolbox (product code $product_code)." >&2
+  exit 1
+fi
+
+case "$location" in
+*.app)
+  # `open` starts the app with cwd=/, so hand it absolute paths.
+  args=()
+  for arg in "$@"; do
+    if [ -e "$arg" ]; then
+      args+=("$(realpath "$arg")")
+    else
+      args+=("$arg")
+    fi
+  done
+  exec open -na "$location" --args "${args[@]}"
+  ;;
+*)
+  executable="$location/bin/$command_name"
+  if [ ! -x "$executable" ]; then
+    echo "$command_name: $executable is missing; Toolbox may be mid-update." >&2
+    exit 1
+  fi
+  # Start a new session so the IDE neither blocks the terminal nor dies
+  # when the pane (process group) is closed.
+  exec setsid -f "$executable" "$@" >/dev/null 2>&1
+  ;;
+esac

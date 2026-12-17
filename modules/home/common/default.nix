@@ -12,6 +12,7 @@
     ./git.nix
     ./herdr.nix
     ./ideavim
+    ./jetbrains.nix
     ./kitty.nix
     ./neovim.nix
     ./opencode.nix
