@@ -8,6 +8,7 @@
 in {
   imports = [
     ../fonts.nix
+    ./chromium.nix
     ./packages.nix
     ./user.nix
     ./stylix.nix
