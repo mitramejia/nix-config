@@ -21,6 +21,18 @@
     "x-scheme-handler/https"
   ];
 
+  # The OpenURI portal ignores the default handler for local files and shows an
+  # "Open With" dialog whenever several apps claim the type. Leave Ardia as the
+  # only HTML candidate so local pages open directly from any program.
+  htmlMimeTypes = [
+    "application/xhtml+xml"
+    "text/html"
+  ];
+  otherBrowserDesktopFiles = [
+    "chromium-browser.desktop"
+    "zen-beta.desktop"
+  ];
+
   imvDesktopFile = "imv.desktop";
   imvMimeTypes = [
     "image/png"
@@ -33,6 +45,14 @@
     "image/x-xcf"
     "image/x-portable-pixmap"
     "image/x-xbitmap"
+  ];
+
+  # Obsidian's packaged entry does not claim Markdown, so this override adds it
+  # and makes Obsidian the default for Markdown files.
+  obsidianDesktopFile = "md.obsidian.Obsidian.desktop";
+  markdownMimeTypes = [
+    "text/markdown"
+    "text/x-r-markdown"
   ];
 
   slackDesktopFile = "slack.desktop";
@@ -89,6 +109,17 @@ in {
       settings.StartupWMClass = browserWindowClass;
     };
 
+    desktopEntries."md.obsidian.Obsidian" = {
+      name = "Obsidian";
+      exec = "obsidian %U";
+      terminal = false;
+      categories = [
+        "Office"
+        "TextEditor"
+      ];
+      mimeType = markdownMimeTypes;
+    };
+
     desktopEntries.imv = {
       name = "Image Viewer";
       exec = "${pkgs.imv}/bin/imv %F";
@@ -116,7 +147,9 @@ in {
         // (defaultAssociations browserMimeTypes browserDesktopFile)
         // (defaultAssociations slackMimeTypes slackDesktopFile)
         // (defaultAssociations fileManagerMimeTypes fileManagerDesktopFile)
+        // (defaultAssociations markdownMimeTypes obsidianDesktopFile)
         // mimeDefaultApplications;
+      associations.removed = defaultAssociations htmlMimeTypes otherBrowserDesktopFiles;
     };
     portal = {
       enable = true;
