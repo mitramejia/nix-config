@@ -10,6 +10,7 @@
     ./neovim/keymaps.nix
     ./neovim/lua.nix
     ./neovim/mobile.nix
+    ./neovim/opencode.nix
   ];
 
   programs.nixvim = {

@@ -188,6 +188,9 @@
                 input = {
                   enabled = true,
                 },
+                picker = {
+                  enabled = true,
+                },
                 image = {
                   enabled = true,
                   doc = {
@@ -213,6 +216,7 @@
                 { "<leader>d", group = "Diagnostics" },
                 { "<leader>f", group = "Files" },
                 { "<leader>g", group = "Git" },
+                { "<leader>o", group = "OpenCode" },
                 { "<leader>gh", group = "Git Hunks" },
                 { "<leader>gt", group = "Git Toggles" },
                 { "<leader>w", group = "Windows" },
