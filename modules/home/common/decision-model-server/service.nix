@@ -8,8 +8,15 @@
 # Nix store, and never in a rendered unit.
 let
   inherit (pkgs) lib;
-  # Reviewed vllm-sr/d3-lite snapshot, pinned by revision and content hash.
-  snapshot = import ./snapshot.nix {inherit pkgs;};
+  # The one classifier-name setting, shared with the router's config.ts and acceptance.mjs.
+  classifier = (builtins.fromJSON (builtins.readFile ../opencode/model-router/classifier.json)).classifier;
+  # Reviewed snapshots, each pinned by revision and content hash. d3-lite is the
+  # default (classifier.json); d3.1-nano is selectable and not yet the default.
+  snapshots = {
+    "vllm-sr/d3-lite" = import ./snapshot.nix {inherit pkgs;};
+    "vllm-sr/d3.1-nano" = import ./snapshot-d31-nano.nix {inherit pkgs;};
+  };
+  snapshot = snapshots.${classifier} or (throw "no reviewed snapshot for classifier ${classifier}");
   python = import ./python.nix {inherit pkgs;};
 in
   pkgs.writeShellApplication {
@@ -28,6 +35,6 @@ in
       chmod 600 "$key"
 
       exec ${python}/bin/python ${./.}/launcher.py \
-        --snapshot ${snapshot} --api-key-file "$key" "$@"
+        --snapshot ${snapshot} --model ${lib.escapeShellArg classifier} --api-key-file "$key" "$@"
     '';
   }

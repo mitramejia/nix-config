@@ -18,11 +18,14 @@ const adapterSource = readFileSync(fileURLToPath(new URL("../plugins/model-route
 writeFileSync(path.join(config, "plugins/model-router.ts"), adapterSource)
 // Installed `destination=source` pairs, e.g. `model-router/plugin.ts=/nix/store/…`, to run as managed symlinks.
 const managedSources = process.argv.slice(3).map(pair => pair.split(/=(.*)/s).slice(0, 2))
-// The router's runtime sources, as in files.nix: every TypeScript file except tests.
+// The router's runtime sources, as in files.nix: every TypeScript file except tests, and classifier.json.
 const routerDirectory = fileURLToPath(new URL(".", import.meta.url))
 const routerFiles = readdirSync(routerDirectory, { recursive: true, encoding: "utf8" })
-  .filter(file => file.endsWith(".ts") && !file.endsWith(".test.ts"))
+  .filter(file => (file.endsWith(".ts") && !file.endsWith(".test.ts")) || file === "classifier.json")
   .sort()
+// The classifier name, set once in classifier.json: the same file config.ts and the classifier service read.
+const classifierName = JSON.parse(readFileSync(new URL("./classifier.json", import.meta.url), "utf8")).classifier
+assert.equal(typeof classifierName, "string", "classifier.json must name the classifier")
 const managedDestinations = ["plugins/model-router.ts", ...routerFiles.map(file => `model-router/${file}`)]
 // Writable copies: sources may be read-only Nix store files, and plugin.ts is overwritten below.
 function installRouterFiles() {
@@ -57,7 +60,7 @@ const classifier = http.createServer((req, res) => {
     // model this case wants. The band also fixes the effort, so there is no second question to answer.
     const chosen = criteria.find(([, description]) =>
       description.startsWith({ haiku: "Routine:", sonnet: "Ordinary:", opus: "Hard:" }[target])) ?? criteria[0]
-    res.end(JSON.stringify({ model: classifierMode === "invalid" ? "wrong" : "vllm-sr/d3-lite", answers: { route: { type: "choice", choice: chosen[0] } } }))
+    res.end(JSON.stringify({ model: classifierMode === "invalid" ? "wrong" : classifierName, answers: { route: { type: "choice", choice: chosen[0] } } }))
   })
 })
 // Stands in for the Claude Agent SDK: Model Router's provider, served over the Anthropic Messages protocol. It records

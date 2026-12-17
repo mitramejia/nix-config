@@ -14,10 +14,17 @@ router client reads the same file. The key is generated at runtime, so no unit,
 store path or file in this repository carries it. It never changes OpenCode's
 model. The only
 implementation today is the D3 adapter in `d3_adapter.py`; the neutral command
-is not a general model selector. Provision the
-reviewed `vllm-sr/d3-lite` snapshot at revision
-`6c01fba14e74f63b70e1ef442b0b6d1b934339d5` and an appropriate Python environment
-separately. Obtain the snapshot by your own approved process; review its
+is not a general model selector. The classifier name is one setting,
+`modules/home/common/opencode/model-router/classifier.json`. Nix reads it to
+select the reviewed snapshot pinned in `snapshot.nix` (`vllm-sr/d3-lite` at
+`6c01fba14e74f63b70e1ef442b0b6d1b934339d5`, the default) or in
+`snapshot-d31-nano.nix` (`vllm-sr/d3.1-nano` at
+`b7b1be1c6856c965d8ace1efee278669ac815599`, selectable by changing the setting
+to `vllm-sr/d3.1-nano`; it becomes the default only after its measurement passes),
+and passes it to
+the launcher as `--model`. The adapter refuses a snapshot whose manifest or
+sources do not match that name's pin. Provision the matching snapshot and an
+appropriate Python environment separately. Obtain the snapshot by your own approved process; review its
 executable code and verify provenance and files before running it. Its manifest
 is not independent proof of provenance. Nothing here downloads dependencies
 or weights.
@@ -32,6 +39,13 @@ python3 -m venv /path/to/d3-venv
   'transformers==5.17.0' torch torchvision pillow opencv-python-headless safetensors accelerate
 ```
 
+Both pinned snapshots load with the same launcher and need no launcher change.
+Their model cards validate `transformers==5.17.0`; `python.nix` takes
+`transformers` from the unstable package set (5.22.1 at the time of the d3.1-nano
+check), and both d3-lite and d3.1-nano answered routing questions under it.
+d3.1-nano's optional `flash-linear-attention` and `causal_conv1d` kernels were not
+installed there, so its linear-attention layers use the slower PyTorch reference.
+
 The server must be trusted: loopback and its reported model name do not attest
 which weights are loaded or prevent a local process forwarding requests.
 See the [pinned model card](https://huggingface.co/vllm-sr/d3-lite/blob/6c01fba14e74f63b70e1ef442b0b6d1b934339d5/README.md)
@@ -41,13 +55,13 @@ For example:
 
 ```sh
 D3_PYTHON=/path/to/d3-venv/bin/python decision-model-server \
-  --snapshot /path/to/reviewed-snapshot --api-key-file /path/to/api-key
+  --snapshot /path/to/reviewed-snapshot --model vllm-sr/d3-lite --api-key-file /path/to/api-key
 # Diagnose GPU compatibility without CPU fallback:
 D3_PYTHON=/path/to/d3-venv/bin/python decision-model-server \
-  --snapshot /path/to/reviewed-snapshot --strict-gpu
+  --snapshot /path/to/reviewed-snapshot --model vllm-sr/d3-lite --strict-gpu
 # Select another visible PyTorch CUDA/ROCm device, or explicitly use cpu/mps:
 D3_PYTHON=/path/to/d3-venv/bin/python decision-model-server \
-  --snapshot /path/to/reviewed-snapshot --device cuda:1 --strict-gpu
+  --snapshot /path/to/reviewed-snapshot --model vllm-sr/d3-lite --device cuda:1 --strict-gpu
 ```
 
 Auto chooses PyTorch CUDA (including ROCm) first, then native macOS MPS, then
@@ -97,5 +111,6 @@ For choice requests, clients can send JSON to `POST /v1/systemone` on loopback
 with `model`, `state`, and a `questions.route` choice question containing
 option criteria. A successful response identifies the model and includes
 `answers.route` with `type: "choice"` and an offered option key. The model
-identity is `vllm-sr/d3-lite`. This describes the supported integration subset,
+identity is the `--model` name (`vllm-sr/d3-lite` by default, from
+`classifier.json`; `vllm-sr/d3.1-nano` when that setting names it). This describes the supported integration subset,
 not all of the upstream D3 API; the launcher does not select arbitrary models.

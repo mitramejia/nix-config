@@ -1,3 +1,4 @@
+import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
@@ -6,13 +7,17 @@ import path from "node:path"
 // only where both sides agree the file lives (DECISION_API_KEY overrides it).
 const stateHome = process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local/state")
 
+// The classifier name is set once, in classifier.json beside this file. The
+// classifier service and acceptance.mjs read the same file.
+const classifierName: unknown = JSON.parse(fs.readFileSync(new URL("./classifier.json", import.meta.url), "utf8")).classifier
+
 export const routerConfig = {
   port: 18791,
   apiKeyFile: path.join(stateHome, "decision-model-server", "api-key"),
   apiKeyEnv: "DECISION_API_KEY",
   budgetMs: 5000,
   maxPinnedSessions: 256,
-  classifier: "vllm-sr/d3-lite",
+  classifier: typeof classifierName === "string" ? classifierName : "",
   maxOptions: 8,
   maxState: 4000,
   maxDescription: 300,

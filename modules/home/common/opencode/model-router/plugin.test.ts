@@ -2,6 +2,7 @@ import { expect, mock, test } from "bun:test"
 import http from "node:http"
 import net from "node:net"
 import { Effect, Layer } from "effect"
+import { routerConfig } from "./config"
 import { Classifier, ClassifierInvalidAnswer, ClassifierUnavailable, decision, type Candidate } from "./index"
 
 // The real transport test below talks to a stub classifier, which the deployed
@@ -330,7 +331,7 @@ test("loopback classifier routes within the alias's provider with effort through
       received.push(request)
       const criteria = Object.entries(request.questions.route.criteria) as [string, string][]
       const choice = criteria.find(([, text]) => text.startsWith("Routine:"))?.[0] ?? "o1"
-      res.end(JSON.stringify({ model: invalid ? "wrong" : "vllm-sr/d3-lite", answers: { route: { type: "choice", choice } } }))
+      res.end(JSON.stringify({ model: invalid ? "wrong" : routerConfig.classifier, answers: { route: { type: "choice", choice } } }))
     })
   })
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))

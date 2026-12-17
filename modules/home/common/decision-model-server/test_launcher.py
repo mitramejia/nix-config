@@ -1,5 +1,6 @@
 import contextlib
 import io
+from pathlib import Path
 import tempfile
 import types
 import unittest
@@ -7,6 +8,9 @@ from unittest.mock import patch
 
 import d3_adapter as launcher
 import config
+
+
+MODEL = "vllm-sr/d3.1-nano"
 
 
 def torch(cuda=False, mps=False):
@@ -21,7 +25,7 @@ class LauncherTests(unittest.TestCase):
         with patch.object(config, "DEFAULT_PORT", 12345), \
              patch.dict("os.environ", {config.API_KEY_ENV: "test-key"}), \
              patch.object(launcher, "verify_snapshot"), \
-             patch.object(launcher, "load_model", return_value=object()), \
+             patch.object(launcher, "load_model", return_value=object()) as load_model, \
              patch.dict("sys.modules", {"torch": torch()}), \
              tempfile.TemporaryDirectory() as root:
             from pathlib import Path
@@ -31,8 +35,9 @@ class LauncherTests(unittest.TestCase):
             server = types.SimpleNamespace(serve=unittest.mock.Mock(return_value=http))
             with patch.object(launcher.importlib, "import_module", return_value=server), \
                  contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
-                launcher.main(["--snapshot", root])
+                launcher.main(["--snapshot", root, "--model", MODEL])
             server.serve.assert_called_once_with(unittest.mock.ANY, "127.0.0.1", 12345, api_key="test-key")
+            self.assertEqual(load_model.call_args.args[-1], MODEL)
 
     def test_selection(self):
         self.assertEqual(launcher.select_device(torch(cuda=True, mps=True), "auto", False), "cuda:0")
@@ -53,7 +58,7 @@ class LauncherTests(unittest.TestCase):
             server_address = ("127.0.0.1", 8000)
             def serve_forever(self): pass
             def server_close(self): pass
-        def load(_server, _snapshot, device):
+        def load(_server, _snapshot, device, _model):
             calls.append(device)
             if len(calls) <= len(failures):
                 raise failures[len(calls) - 1]
@@ -74,7 +79,7 @@ class LauncherTests(unittest.TestCase):
                  patch.object(launcher.importlib, "import_module", return_value=types.SimpleNamespace(serve=serve)), \
                  contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()):
                 try:
-                    launcher.main(["--snapshot", root, *args])
+                    launcher.main(["--snapshot", root, "--model", MODEL, *args])
                 finally:
                     self.calls, self.stderr = calls, err.getvalue()
 
@@ -96,17 +101,17 @@ class LauncherTests(unittest.TestCase):
 
     def test_full_offline_load_and_warmup(self):
         model = unittest.mock.Mock()
-        model.system_one.return_value = {"model": launcher.MODEL, "answers": {"route": {"type": "choice", "choice": "small"}}}
+        model.system_one.return_value = {"model": MODEL, "answers": {"route": {"type": "choice", "choice": "small"}}}
         server = types.SimpleNamespace(D3=types.SimpleNamespace(from_pretrained=unittest.mock.Mock(return_value=model)))
-        launcher.load_model(server, "/snapshot", "cuda:3")
+        launcher.load_model(server, "/snapshot", "cuda:3", MODEL)
         self.assertEqual(server.D3.from_pretrained.call_args.kwargs, {
-            "device": "cuda:3", "verify": "full", "local_files_only": True, "model_name": launcher.MODEL,
+            "device": "cuda:3", "verify": "full", "local_files_only": True, "model_name": MODEL,
         })
         model.system_one.assert_called_once()
 
     def test_invalid_warmup_fails_without_binding_or_retry(self):
-        for result in (None, {}, {"model": launcher.MODEL, "answers": {"route": {"type": "error"}}},
-                       {"model": launcher.MODEL, "answers": {"route": {"type": "choice", "choice": "other"}}}):
+        for result in (None, {}, {"model": MODEL, "answers": {"route": {"type": "error"}}},
+                       {"model": MODEL, "answers": {"route": {"type": "choice", "choice": "other"}}}):
             model = unittest.mock.Mock()
             model.system_one.return_value = result
             server = types.SimpleNamespace(D3=types.SimpleNamespace(from_pretrained=unittest.mock.Mock(return_value=model)),
@@ -120,7 +125,7 @@ class LauncherTests(unittest.TestCase):
                      patch.dict("sys.modules", {"torch": torch(mps=True)}), \
                      patch.object(launcher.importlib, "import_module", return_value=server), \
                      contextlib.redirect_stderr(io.StringIO()), self.assertRaises(ValueError):
-                    launcher.main(["--snapshot", root])
+                    launcher.main(["--snapshot", root, "--model", MODEL])
                 server.serve.assert_not_called()
                 server.D3.from_pretrained.assert_called_once()
 
@@ -146,7 +151,7 @@ class ApiKeyTests(unittest.TestCase):
                  patch.object(launcher.importlib, "import_module", return_value=server), \
                  contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()):
                 try:
-                    launcher.main(["--snapshot", root, *[str(key_file) if arg is None else arg for arg in args]])
+                    launcher.main(["--snapshot", root, "--model", MODEL, *[str(key_file) if arg is None else arg for arg in args]])
                 finally:
                     self.serve, self.load, self.stderr = server.serve, load, err.getvalue()
 
@@ -177,6 +182,37 @@ class ApiKeyTests(unittest.TestCase):
                 self.start(["--api-key-file", str(empty)], {config.API_KEY_ENV: ""})
             self.assertIn("is empty", self.stderr)
             self.serve.assert_not_called()
+
+
+class ClassifierNameTests(unittest.TestCase):
+    """The one classifier name selects the reviewed snapshot and is the name answered."""
+
+    def test_every_pinned_classifier_is_loaded_under_its_own_name(self):
+        for name in ("vllm-sr/d3-lite", "vllm-sr/d3.1-nano"):
+            with self.subTest(name=name), patch.dict("os.environ", {config.API_KEY_ENV: "test-key"}), \
+                 patch.object(launcher, "verify_snapshot") as verify, \
+                 patch.object(launcher, "load_model", return_value=object()) as load_model, \
+                 patch.dict("sys.modules", {"torch": torch(mps=True)}), \
+                 tempfile.TemporaryDirectory() as root:
+                from pathlib import Path
+                Path(root, "d3_server.py").touch()
+                Path(root, "MODEL_MANIFEST.json").touch()
+                http = unittest.mock.Mock(server_address=("127.0.0.1", 8000))
+                server = types.SimpleNamespace(serve=unittest.mock.Mock(return_value=http))
+                with patch.object(launcher.importlib, "import_module", return_value=server), \
+                     contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                    launcher.main(["--snapshot", root, "--model", name])
+                self.assertEqual(verify.call_args.args[1], name)
+                self.assertEqual(load_model.call_args.args[-1], name)
+
+    def test_unpinned_classifier_is_refused_before_loading(self):
+        with tempfile.TemporaryDirectory() as root, self.assertRaisesRegex(ValueError, "no reviewed snapshot pin"):
+            launcher.verify_snapshot(Path(root), "vllm-sr/unreviewed")
+
+    def test_model_flag_is_required(self):
+        with tempfile.TemporaryDirectory() as root, patch.dict("os.environ", {config.API_KEY_ENV: "test-key"}), \
+             contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            launcher.main(["--snapshot", root])
 
 
 if __name__ == "__main__":

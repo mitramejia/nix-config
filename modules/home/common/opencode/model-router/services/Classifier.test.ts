@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
 import { Array as Arr, Effect } from "effect"
+import { routerConfig } from "../config"
 import { candidates, type Candidate, type CatalogModel } from "../domain"
 import * as Classifier from "./Classifier"
 import { ClassifierInvalidAnswer, ClassifierTimeout, ClassifierUnavailable } from "./ClassifierError"
@@ -22,7 +23,7 @@ const server = http.createServer((req, res) => {
     const request = JSON.parse(body)
     requests.push(request)
     authorizations.push(req.headers.authorization)
-    const { status = 200, model = "vllm-sr/d3-lite", choice = "o1", delayMs = 0 } = reply(request)
+    const { status = 200, model = routerConfig.classifier, choice = "o1", delayMs = 0 } = reply(request)
     setTimeout(() => {
       res.statusCode = status
       res.end(JSON.stringify({ model, answers: { route: { type: "choice", choice } } }))

@@ -35,8 +35,15 @@ Dependencies point one way: domain → services → adapters → plugin.
   `../model-router-tui/`. `config.ts` holds local defaults and protocol bounds,
   including where the classifier's bearer key is read from at runtime; no
   credentials belong there.
-- `files.nix` lists the runtime sources (every `.ts` file except tests) that
-  Home Manager installs and the release runner symlinks; `acceptance.mjs`
+- `classifier.json` is the one setting for the classifier's name (`classifier`).
+  The default is `vllm-sr/d3-lite`; `vllm-sr/d3.1-nano` is selectable here and
+  becomes the default only after its measurement passes (MIT-182, MIT-178).
+  `config.ts` and `acceptance.mjs` read it here, and the classifier service reads
+  it through its Nix module, which also selects the matching reviewed snapshot.
+  A reply naming any other model is rejected and the session falls back to Sonnet,
+  so change the name only together with its snapshot.
+- `files.nix` lists the runtime sources (every `.ts` file except tests, and
+  `classifier.json`) that Home Manager installs and the release runner symlinks; `acceptance.mjs`
   derives the same list from this directory and checks they match. So every
   `.ts` file here not ending in `.test.ts` is deployed as runtime code: name
   test helpers `*.test.ts` or keep them outside this directory.

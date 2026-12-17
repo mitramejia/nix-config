@@ -12,25 +12,46 @@ import sys
 import config
 
 
-MODEL = "vllm-sr/d3-lite"
-MODEL_SHA256 = "fda5cfc7bc9063fbb7cd40b50fa9a0963d83a4790a3d6a11a356833fd1171992"
-SOURCE_HASHES = {
-    "d3_server.py": "766a20a69101e36ab0535a1ec683379db422380a83091f0eccd7e82edb6a02de",
-    "d3_runtime.py": "adf7f7aa085674b5682e492d8b2e3cc4f11c67b0d153515c742e907e9b550917",
-    "d3_fast.py": "68a1fb9a2c3bde9ac2763bf504decae592ca12722698fbde1b39a31262955535",
-    "d3_format.py": "3badfbc70561bb3f5b8ec16a11d2c455b96ddb32caace0a8a54ca102eae1f3fa",
-    "d3_kernels.py": "8f7534ca1e1846ebf7c4c73058002f3be4dbf0d5d426f0815150ae0cbe7677bd",
+# Reviewed snapshots, keyed by the classifier name (the manifest's repo_id).
+# Each pin holds the manifest, the model identity and the executable sources
+# the adapter loads. Keep every entry in step with its snapshot*.nix pin.
+PINS = {
+    "vllm-sr/d3-lite": {
+        "manifest_sha256": "31f0ff94ff26619c0a063ccac803edcfe34c56c92e5c9c50b703b62893f125dd",
+        "model_sha256": "fda5cfc7bc9063fbb7cd40b50fa9a0963d83a4790a3d6a11a356833fd1171992",
+        "sources": {
+            "d3_server.py": "766a20a69101e36ab0535a1ec683379db422380a83091f0eccd7e82edb6a02de",
+            "d3_runtime.py": "adf7f7aa085674b5682e492d8b2e3cc4f11c67b0d153515c742e907e9b550917",
+            "d3_fast.py": "68a1fb9a2c3bde9ac2763bf504decae592ca12722698fbde1b39a31262955535",
+            "d3_format.py": "3badfbc70561bb3f5b8ec16a11d2c455b96ddb32caace0a8a54ca102eae1f3fa",
+            "d3_kernels.py": "8f7534ca1e1846ebf7c4c73058002f3be4dbf0d5d426f0815150ae0cbe7677bd",
+        },
+    },
+    "vllm-sr/d3.1-nano": {
+        "manifest_sha256": "bae04993b12714284a0ea768cc4c5a682340a88c5da4bab1ba4aca4e655e2368",
+        "model_sha256": "9d8d04914225d498dfed6c65e7ad5e2376b74d5b323a4fc35f589d7ffbe23656",
+        "sources": {
+            "d3_server.py": "766a20a69101e36ab0535a1ec683379db422380a83091f0eccd7e82edb6a02de",
+            "d3_runtime.py": "ce79977d22c2307f00c03b4c214a21b9fee0dc9ab566ac04adc76524f8380380",
+            "d3_fast.py": "68a1fb9a2c3bde9ac2763bf504decae592ca12722698fbde1b39a31262955535",
+            "d3_format.py": "5bfc10d47481f7ce18a0ce47a9588fa3d484b5ec1d9b1e762fe6b800d335c693",
+            "d3_kernels.py": "8f7534ca1e1846ebf7c4c73058002f3be4dbf0d5d426f0815150ae0cbe7677bd",
+        },
+    },
 }
 
 
-def verify_snapshot(snapshot):
+def verify_snapshot(snapshot, model):
+    pin = PINS.get(model)
+    if pin is None:
+        raise ValueError(f"no reviewed snapshot pin for classifier {model}")
     manifest_bytes = (snapshot / "MODEL_MANIFEST.json").read_bytes()
-    if hashlib.sha256(manifest_bytes).hexdigest() != "31f0ff94ff26619c0a063ccac803edcfe34c56c92e5c9c50b703b62893f125dd":
-        raise ValueError("snapshot manifest does not match the pin")
+    if hashlib.sha256(manifest_bytes).hexdigest() != pin["manifest_sha256"]:
+        raise ValueError(f"snapshot manifest does not match the {model} pin")
     manifest = json.loads(manifest_bytes)
-    if manifest.get("repo_id") != MODEL or manifest.get("identity", {}).get("model_sha256") != MODEL_SHA256:
-        raise ValueError("snapshot manifest is not the pinned d3-lite identity")
-    for name, expected in SOURCE_HASHES.items():
+    if manifest.get("repo_id") != model or manifest.get("identity", {}).get("model_sha256") != pin["model_sha256"]:
+        raise ValueError(f"snapshot manifest is not the pinned {model} identity")
+    for name, expected in pin["sources"].items():
         if hashlib.sha256((snapshot / name).read_bytes()).hexdigest() != expected:
             raise ValueError(f"snapshot source does not match pin: {name}")
 
@@ -68,10 +89,10 @@ def device_error(exc):
     )
 
 
-def load_model(server, snapshot, device):
+def load_model(server, snapshot, device, model_name):
     model = server.D3.from_pretrained(
         str(snapshot), device=device, verify="full", local_files_only=True,
-        model_name=MODEL,
+        model_name=model_name,
     )
     # Exercise real text inference on startup, including MPS operations, instead
     # of upstream's expensive CUDA-oriented warmup of many batch sizes/lengths.
@@ -79,7 +100,7 @@ def load_model(server, snapshot, device):
         "type": "choice", "criteria": {"small": "simple", "large": "complex"},
     }})
     answer = result.get("answers", {}).get("route") if isinstance(result, dict) and isinstance(result.get("answers"), dict) else None
-    if (not isinstance(result, dict) or result.get("model") != MODEL or
+    if (not isinstance(result, dict) or result.get("model") != model_name or
             not isinstance(answer, dict) or answer.get("type") != "choice" or
             answer.get("choice") not in ("small", "large")):
         raise ValueError("D3 warmup did not return an allowlisted route choice")
@@ -116,6 +137,7 @@ def resolve_api_key(parser, args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snapshot", required=True, help="reviewed local pinned snapshot directory")
+    parser.add_argument("--model", required=True, help="classifier name the snapshot answers as; the router's classifier setting")
     parser.add_argument("--device", default=config.DEFAULT_DEVICE, help="auto, cpu, mps, cuda or cuda:N")
     parser.add_argument("--strict-gpu", action="store_true", default=config.DEFAULT_STRICT_GPU, help="fail instead of falling back to CPU")
     parser.add_argument("--port", type=int, default=config.DEFAULT_PORT)
@@ -125,7 +147,7 @@ def main(argv=None):
     snapshot = Path(args.snapshot).expanduser().resolve(strict=True)
     if not snapshot.is_dir() or not (snapshot / "d3_server.py").is_file() or not (snapshot / "MODEL_MANIFEST.json").is_file():
         parser.error("snapshot must be a local D3 package directory with a manifest")
-    verify_snapshot(snapshot)
+    verify_snapshot(snapshot, args.model)
     # Resolved before the model loads: no key must fail in milliseconds.
     api_key = resolve_api_key(parser, args)
     # The snapshot is executable code and must be independently reviewed.
@@ -138,16 +160,16 @@ def main(argv=None):
     device = select_device(torch, args.device, args.strict_gpu)
     print(f"D3: selected device {device}", file=sys.stderr, flush=True)
     try:
-        model = load_model(server, snapshot, device)
+        model = load_model(server, snapshot, device, args.model)
     except Exception as exc:
         if device == "cpu" or args.strict_gpu or not device_error(exc):
             raise
         print(f"D3: {device} failed ({type(exc).__name__}: {exc}); falling back to CPU", file=sys.stderr, flush=True)
-        model = load_model(server, snapshot, "cpu")
+        model = load_model(server, snapshot, "cpu", args.model)
         device = "cpu"
     print(f"D3: serving on {device}", file=sys.stderr, flush=True)
     http = server.serve(model, "127.0.0.1", args.port, api_key=api_key)
-    print(f"D3: {MODEL} listening on 127.0.0.1:{http.server_address[1]}", flush=True)
+    print(f"D3: {args.model} listening on 127.0.0.1:{http.server_address[1]}", flush=True)
     try:
         http.serve_forever()
     except KeyboardInterrupt:
