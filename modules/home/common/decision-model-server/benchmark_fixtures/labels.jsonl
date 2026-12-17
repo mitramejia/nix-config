@@ -1,0 +1,6 @@
+{"id": "f1", "prompt": "Rename one variable in one file.", "difficulty": "routine", "deliverable": false, "position": "first", "source": "synthetic-fixture", "self_labelled": true, "frozen": true}
+{"id": "f2", "prompt": "Fix a typo in a README line.", "difficulty": "routine", "deliverable": false, "position": "later", "source": "synthetic-fixture", "self_labelled": true, "frozen": true}
+{"id": "f3", "prompt": "Write a short guide for new team members.", "difficulty": "ordinary", "deliverable": true, "position": "first", "source": "synthetic-fixture", "self_labelled": true, "frozen": true}
+{"id": "f4", "prompt": "Explain what a function returns.", "difficulty": "ordinary", "deliverable": false, "position": "later", "source": "synthetic-fixture", "self_labelled": true, "frozen": true}
+{"id": "f5", "prompt": "Untangle a race condition across three services.", "difficulty": "hard", "deliverable": false, "position": "first", "source": "synthetic-fixture", "self_labelled": true, "frozen": true}
+{"id": "f6", "prompt": "Write the design document for a new storage layer.", "difficulty": "hard", "deliverable": true, "position": "later", "source": "synthetic-fixture", "self_labelled": true, "frozen": true}

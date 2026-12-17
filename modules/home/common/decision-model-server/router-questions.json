@@ -1,0 +1,26 @@
+{
+  "questions": [
+    {
+      "id": "difficulty",
+      "field": "difficulty",
+      "ordinal": true,
+      "instructions": "How difficult is this task for an experienced software engineer?",
+      "options": [
+        {"value": "routine", "description": "Routine: a lookup, a one-line edit, a commit message, or a short mechanical change"},
+        {"value": "ordinary", "description": "Ordinary: a normal feature, a fix with a clear cause, or reviewing a diff"},
+        {"value": "hard", "description": "Hard: a subtle or intermittent bug, a broad migration, or open-ended design work"}
+      ]
+    },
+    {
+      "id": "deliverable",
+      "field": "deliverable",
+      "ordinal": false,
+      "instructions": "What will this task produce?",
+      "options": [
+        {"value": false, "description": "A change to source code or configuration files"},
+        {"value": false, "description": "A diagnosis, an explanation, or an answer to a question"},
+        {"value": true, "description": "A document written for people to read, such as a README, guide or announcement"}
+      ]
+    }
+  ]
+}
