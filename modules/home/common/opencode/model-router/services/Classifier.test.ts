@@ -49,7 +49,7 @@ const nonEmpty = <T>(items: readonly T[]) => {
 }
 
 const choose = (available: readonly Candidate[], explicitEffort?: string, options: Partial<Classifier.Options> = {}, state = "task") =>
-  Classifier.make({ port, budgetMs: 5000, ...options }).choose(state, nonEmpty(available), explicitEffort)
+  Classifier.make({ port, budgetMs: 5000, ...options }).choose("claude-agent", state, nonEmpty(available), explicitEffort)
 
 const failure = (available: readonly Candidate[], options: Partial<Classifier.Options> = {}) =>
   Effect.runPromise(Effect.flip(choose(available, undefined, options)))
@@ -58,86 +58,125 @@ function model(id: string, overrides: Partial<CatalogModel> = {}): CatalogModel 
   return {
     id, modelID: id, providerID: "claude-agent", name: id, enabled: true, type: "chat",
     capabilities: { tools: true, input: ["text"], output: ["text"] },
-    variants: [{ id: "high", settings: { effort: "high" } }],
+    variants: ["low", "medium", "high"].map((effort) => ({ id: effort, settings: { effort } })),
     ...overrides,
   }
 }
 
-const numbered = Array.from({ length: 20 }, (_, i) => {
-  const id = `model-${String(i).padStart(2, "0")}`
-  return { id, name: id, efforts: ["low", "high"] }
+const inventory = (...ids: string[]) => candidates(ids.map((id) => model(id)), false, "claude-agent")
+const pool = inventory("opus", "sonnet", "haiku", "claude-fable-5-2[1m]")
+
+// Which question a request carries, by the instructions the measured wording fixes.
+const asks = (request: any, text: string) => request.questions.route.instructions.includes(text)
+const difficulty = (choice: string) => (request: any) => asks(request, "How difficult") ? { choice } : {}
+
+test("the classifier is asked about the task, never about the models", async () => {
+  answer(difficulty("o2"))
+  await Effect.runPromise(choose(pool, undefined, {}, "x".repeat(10000)))
+  expect(requests.map((request) => request.questions.route.instructions)).toEqual([
+    "How difficult is this task for an experienced software engineer?",
+    "What will this task produce?",
+  ])
+  expect(requests[0].questions.route.criteria).toEqual({
+    o1: "Routine: a lookup, a one-line edit, a commit message, or a short mechanical change",
+    o2: "Ordinary: a normal feature, a fix with a clear cause, or reviewing a diff",
+    o3: "Hard: a subtle or intermittent bug, a broad migration, or open-ended design work",
+  })
+  expect(requests[1].questions.route.criteria).toEqual({
+    o1: "A change to source code or configuration files",
+    o2: "A diagnosis, an explanation, or an answer to a question",
+    o3: "A document written for people to read, such as a README, guide or announcement",
+  })
+  expect(requests.every((request) => request.state.length <= 4000 && request.questions.route.type === "choice")).toBe(true)
 })
 
-test("classifier receives catalog prices and effort tradeoffs without inventing missing prices", async () => {
-  answer(() => ({}))
-  const inventory = candidates([
-    model("opus", { cost: [{ input: 100, output: 200, tier: {} }, { input: 2, output: 8 }], variants: [
-      { id: "low", settings: { effort: "low" } }, { id: "high", settings: { effort: "high" } },
-    ] }),
-    model("sonnet"),
-  ], false, "claude-agent")
-  expect(await Effect.runPromise(choose(inventory))).toEqual({ model: "opus", effort: "low" })
-  expect(requests[0].questions.route.criteria.o1).toContain("input $2, output $8")
-  expect(requests[0].questions.route.criteria.o2).toContain("price unknown")
-  expect(requests[1].questions.route.criteria.o1).toContain("simple tasks")
-  expect(requests[1].questions.route.criteria.o2).toContain("difficult tasks")
+test.each([
+  ["o1", { model: "haiku", effort: "low" }],
+  ["o2", { model: "sonnet", effort: "medium" }],
+  ["o3", { model: "opus", effort: "high" }],
+])("difficulty %s picks its tier and its effort", async (band, expected) => {
+  answer(difficulty(band))
+  expect(await Effect.runPromise(choose(pool))).toEqual(expected)
 })
 
-test("more than eight options are asked hierarchically within the request bounds", async () => {
-  answer(() => ({}))
-  expect(await Effect.runPromise(choose(numbered, undefined, {}, "x".repeat(10000)))).toEqual({ model: "model-00", effort: "low" })
-  expect(requests.length).toBe(3)
-  expect(requests.every((req) => req.state.length <= 4000 && Object.keys(req.questions.route.criteria).length <= 8)).toBe(true)
+test("a document deliverable overrides the difficulty band's tier", async () => {
+  answer(() => ({ choice: "o3" }))
+  expect(await Effect.runPromise(choose(pool))).toEqual({ model: "claude-fable-5-2[1m]", effort: "high" })
+  answer((request) => ({ choice: asks(request, "How difficult") ? "o1" : "o2" }))
+  expect(await Effect.runPromise(choose(pool))).toEqual({ model: "haiku", effort: "low" })
 })
 
-test("single options and explicit efforts need no effort question", async () => {
+test("an absent tier resolves to the nearest one, escalating on a tie", async () => {
+  answer(difficulty("o3"))
+  expect(await Effect.runPromise(choose(inventory("sonnet", "haiku")))).toMatchObject({ model: "sonnet" })
+  answer(difficulty("o1"))
+  expect(await Effect.runPromise(choose(inventory("opus", "sonnet")))).toMatchObject({ model: "sonnet" })
+  answer(difficulty("o2"))
+  expect(await Effect.runPromise(choose(inventory("opus", "haiku")))).toMatchObject({ model: "opus" })
+  // No family is a reasoning tier, so the alias's first candidate stands in.
+  answer(difficulty("o2"))
+  expect(await Effect.runPromise(choose(inventory("claude-fable-5-2[1m]")))).toMatchObject({ model: "claude-fable-5-2[1m]" })
+})
+
+test("an effort the chosen model does not support is dropped", async () => {
+  answer(difficulty("o1"))
+  expect(await Effect.runPromise(choose(inventory("haiku").map((candidate) => ({ ...candidate, efforts: ["high"] })))))
+    .toEqual({ model: "haiku" })
+})
+
+test("single candidates and explicit efforts need no question at all", async () => {
   answer(() => ({}))
   expect(await Effect.runPromise(choose([{ id: "new", name: "new", efforts: [] }]))).toEqual({ model: "new" })
-  expect(await Effect.runPromise(choose([numbered[0]], "high"))).toEqual({ model: "model-00", effort: "high" })
-  expect(await Effect.runPromise(choose([numbered[0]], "unsupported"))).toEqual({ model: "model-00" })
+  expect(await Effect.runPromise(choose(inventory("sonnet"), "high"))).toEqual({ model: "sonnet", effort: "high" })
+  expect(await Effect.runPromise(choose(inventory("sonnet"), "unsupported"))).toEqual({ model: "sonnet" })
   expect(requests.length).toBe(0)
 })
 
+test("an explicit effort still routes by difficulty and wins over the derived effort", async () => {
+  answer(difficulty("o1"))
+  expect(await Effect.runPromise(choose(pool, "high"))).toEqual({ model: "haiku", effort: "high" })
+})
+
 test("every classifier request carries the bearer key", async () => {
-  answer(() => ({}))
-  expect(await Effect.runPromise(choose(numbered.slice(0, 2)))).toEqual({ model: "model-00", effort: "low" })
+  answer(difficulty("o2"))
+  expect(await Effect.runPromise(choose(pool))).toEqual({ model: "sonnet", effort: "medium" })
   expect(authorizations).toEqual(["Bearer test-key", "Bearer test-key"])
 })
 
 test("a rejected key is unavailability, not an invalid answer", async () => {
   answer(() => ({ status: 401 }))
-  const error = await failure(numbered.slice(0, 2))
+  const error = await failure(pool)
   expect(error).toBeInstanceOf(ClassifierUnavailable)
   expect(error.message).toContain("401")
 })
 
 test("an out-of-range choice or another classifier's answer is an invalid answer", async () => {
   answer(() => ({ choice: "o8" }))
-  expect(await failure(numbered.slice(0, 2))).toBeInstanceOf(ClassifierInvalidAnswer)
+  expect(await failure(pool)).toBeInstanceOf(ClassifierInvalidAnswer)
   answer(() => ({ model: "wrong" }))
-  expect(await failure(numbered.slice(0, 2))).toBeInstanceOf(ClassifierInvalidAnswer)
+  expect(await failure(pool)).toBeInstanceOf(ClassifierInvalidAnswer)
 })
 
 test("HTTP errors and refused connections are unavailability", async () => {
   answer(() => ({ status: 503 }))
-  const error = await failure(numbered.slice(0, 2))
+  const error = await failure(pool)
   expect(error).toBeInstanceOf(ClassifierUnavailable)
   expect(error.message).toContain("503")
   const closed = http.createServer()
   await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve))
   const closedPort = (closed.address() as AddressInfo).port
   await new Promise<void>((resolve) => closed.close(() => resolve()))
-  expect(await failure(numbered.slice(0, 2), { port: closedPort })).toBeInstanceOf(ClassifierUnavailable)
+  expect(await failure(pool, { port: closedPort })).toBeInstanceOf(ClassifierUnavailable)
 })
 
 test("the budget bounds the whole decision", async () => {
   answer(() => ({ delayMs: 200 }))
-  const error = await failure(numbered.slice(0, 2), { budgetMs: 50 })
+  const error = await failure(pool, { budgetMs: 50 })
   expect(error).toBeInstanceOf(ClassifierTimeout)
   expect(error).toMatchObject({ _tag: "ClassifierTimeout", budgetMs: 50 })
 })
 
-test("a failed effort question keeps the chosen model", async () => {
-  answer((request) => (request.questions.route.criteria.o1.includes("reasoning effort") ? { status: 500 } : { choice: "o2" }))
-  expect(await Effect.runPromise(choose(numbered.slice(0, 2)))).toEqual({ model: "model-01" })
+test("a failed deliverable question keeps the difficulty band's model", async () => {
+  answer((request) => (asks(request, "How difficult") ? { choice: "o3" } : { status: 500 }))
+  expect(await Effect.runPromise(choose(pool))).toEqual({ model: "opus", effort: "high" })
 })

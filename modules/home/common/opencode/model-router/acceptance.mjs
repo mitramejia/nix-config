@@ -53,9 +53,10 @@ const classifier = http.createServer((req, res) => {
     classifierRequests.push({ method: req.method, url: req.url, body: parsed, authorization: req.headers.authorization })
     res.setHeader("content-type", "application/json")
     const criteria = Object.entries(parsed.questions.route.criteria)
-    const chosen = criteria.find(([, description]) => description.includes(`(${target})`))
-      ?? criteria.find(([, description]) => description.startsWith("high reasoning effort:"))
-      ?? criteria[0]
+    // The router asks about the task, not about the models, so answer the difficulty band that maps to the
+    // model this case wants. The band also fixes the effort, so there is no second question to answer.
+    const chosen = criteria.find(([, description]) =>
+      description.startsWith({ haiku: "Routine:", sonnet: "Ordinary:", opus: "Hard:" }[target])) ?? criteria[0]
     res.end(JSON.stringify({ model: classifierMode === "invalid" ? "wrong" : "vllm-sr/d3-lite", answers: { route: { type: "choice", choice: chosen[0] } } }))
   })
 })
@@ -239,7 +240,7 @@ try {
     return { exit, output, classifierRequests, dispatches }
   }
   const cases = [
-    { name: "catalog", mode: "select", model: "claude-agent/auto", expected: "haiku", effort: "high" },
+    { name: "catalog", mode: "select", model: "claude-agent/auto", expected: "haiku", effort: "low" },
     { name: "fallback", mode: "invalid", model: "claude-agent/auto", expected: "sonnet", count: 1 },
     { name: "bypass", mode: "select", model: "claude-agent/opus", expected: "opus", count: 0 },
   ]
@@ -358,7 +359,7 @@ try {
     const prompt = "A first real user prompt"
     await api(`/api/session/${routed}/prompt`, { text: prompt })
     await waitForDispatch(routed, 4)
-    assert.equal(classifierRequests.length, 2, "one model and one effort question")
+    assert.equal(classifierRequests.length, 1, "one difficulty question; this catalog has no prose family")
     assert.equal(classifierRequests[0].body.state, prompt)
     assert.equal(dispatches.at(-1).body.model, "haiku")
     assert(JSON.stringify(dispatches.at(-1).body).includes(prompt))
@@ -367,7 +368,7 @@ try {
     assert.equal(pinned.findLast(message => message.type === "assistant")?.model?.id, "haiku")
     await api(`/api/session/${routed}/prompt`, { text: "Second prompt in the pinned session" })
     await waitForDispatch(routed, 5)
-    assert.equal(classifierRequests.length, 2, "the pinned session is not reclassified")
+    assert.equal(classifierRequests.length, 1, "the pinned session is not reclassified")
     assert.equal(dispatches.at(-1).body.model, "haiku")
     console.log("PASS first prompt pins the session and later turns reuse it")
     classifierMode = "invalid"

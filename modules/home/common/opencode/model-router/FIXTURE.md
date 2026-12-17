@@ -36,8 +36,9 @@ The Claude Agent SDK is not available in the fixture, so `claude-agent` is
 configured as an Anthropic Messages provider with `opus`, `sonnet` and `haiku`
 on a second loopback endpoint, which records the actual outbound model and
 prompt and answers with a fixed text. The fixture checks catalog selection of
-Haiku with high effort, malformed classifier identity → Sonnet (the alias's
-backing model), direct Opus → classifier bypass, synthetic wakes and later
+Haiku with low effort (the routine difficulty band), malformed classifier
+identity → Sonnet (the alias's backing model), direct Opus → classifier
+bypass, synthetic wakes and later
 turns staying unclassified, a new `claude-agent/auto` session pinned by its
 first prompt (the `model-switched` entry precedes that prompt, which the pinned
 model answers) and the classifier-failure fallback. Last, the endpoint rejects

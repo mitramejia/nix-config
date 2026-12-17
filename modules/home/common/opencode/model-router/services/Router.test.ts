@@ -42,7 +42,7 @@ const failing = (error: ClassifierError): Choose => () => Effect.fail(error)
 
 test("a classified choice routes within the alias's provider with its effort", async () => {
   const offered: string[][] = []
-  const decision = await run((_state, available) => {
+  const decision = await run((_provider, _state, available) => {
     offered.push(available.map((candidate) => candidate.id))
     return Effect.succeed({ model: "haiku", effort: "high" })
   }, (router) => router.route(input()))

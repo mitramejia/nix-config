@@ -25,7 +25,7 @@ type Route = (text: string, items: readonly Candidate[], explicit: string | unde
 
 // Mirrors the real classifier's contract: a chosen candidate keeps only an effort it supports.
 const fakeClassifier = (route: Route) => Layer.succeed(Classifier.Service, Classifier.Service.of({
-  choose: (state, items, explicit) => Effect.tryPromise({
+  choose: (_provider, state, items, explicit) => Effect.tryPromise({
     try: () => route(state, items, explicit),
     catch: (cause) => new ClassifierUnavailable({ message: String(cause) }),
   }).pipe(Effect.flatMap((choice) => {
@@ -329,8 +329,7 @@ test("loopback classifier routes within the alias's provider with effort through
       const request = JSON.parse(body)
       received.push(request)
       const criteria = Object.entries(request.questions.route.criteria) as [string, string][]
-      const choice = criteria.find(([, text]) => text.includes("(haiku)"))?.[0]
-        ?? criteria.find(([, text]) => text.startsWith("high reasoning effort:"))?.[0] ?? "o1"
+      const choice = criteria.find(([, text]) => text.startsWith("Routine:"))?.[0] ?? "o1"
       res.end(JSON.stringify({ model: invalid ? "wrong" : "vllm-sr/d3-lite", answers: { route: { type: "choice", choice } } }))
     })
   })
@@ -340,8 +339,11 @@ test("loopback classifier routes within the alias's provider with effort through
     const h = await harness({ classifier: { port, budgetMs: 5000 } })
     h.session("s", modelRouter())
     await h.prompt("s", "small task")
-    expect(Object.keys(received[0].questions.route.criteria).length).toBe(2)
-    expect(h.switches[0].model).toEqual({ providerID: "claude-agent", id: "haiku", variant: "high" })
+    // One question: the difficulty band carries the effort, and this inventory has no prose family to override it.
+    expect(received.length).toBe(1)
+    expect(received[0].questions.route.instructions).toBe("How difficult is this task for an experienced software engineer?")
+    expect(Object.keys(received[0].questions.route.criteria).length).toBe(3)
+    expect(h.switches[0].model).toEqual({ providerID: "claude-agent", id: "haiku", variant: "low" })
     invalid = true
     h.session("t", modelRouter())
     await h.prompt("t", "task")

@@ -64,7 +64,7 @@ instead of returning to the first alias's pin.
 invalid answer, or an answer naming a model outside the candidates, the session
 is pinned to the alias's backing model in its own provider (keeping a supported
 explicit effort). If that model is gone, the alias is left unchanged. A failed
-effort question keeps the chosen model without an effort.
+deliverable question keeps the difficulty band's model and effort.
 
 **Failure classification** (`domain/failure.ts`), applied to a failed request.
 OpenCode's error type is trusted when it is specific: a 403 it types as
@@ -165,9 +165,22 @@ available, else the first family. Only variants with the provider's effort
 setting (`effort` for Claude) count as efforts. A native `auto` wins,
 independently per provider. The router never reads subscription quota.
 
-Model descriptions sent to the classifier include names, IDs, tool support and
-untiered prices when known; prices are not quality claims. Prompt text (capped
-at 4,000 characters) goes only to the loopback classifier.
+**What the classifier is asked.** Two choice questions about the task, never
+about the models: how difficult it is for an experienced software engineer
+(routine, ordinary or hard) and what it will produce (code or configuration, an
+answer or explanation, or a document for people to read). The difficulty band
+selects the family (routine → Haiku, ordinary → Sonnet, hard → Opus) and the
+effort (low, medium, high); a document deliverable replaces the family with the
+provider's prose family (Fable) and keeps the band's effort. Asking which model
+to use instead scored 3/10 agreement against hand-labelled routes on a 10-case
+set, because candidate descriptions carry no capability information; these
+questions reach 9–10/10 and the derived effort 7/10, so the option wording in
+`Classifier.ts` is measured, not decorative. The second question is skipped
+when no prose candidate is available or it is already the band's choice, and
+both are skipped when one candidate and a settled effort leave nothing to
+decide. A family the alias has no candidate for resolves to the nearest
+available band, escalating on a tie. Prompt text (capped at 4,000 characters)
+goes only to the loopback classifier.
 
 Every classifier request carries `Authorization: Bearer <key>`, which the
 classifier requires: loopback alone does not authorize a request, since a web
@@ -181,7 +194,8 @@ reported unavailable and the session keeps its backing model.
 1. Add its OpenCode provider ID to `providers` in `domain/provider.ts`.
 2. Add its entry to `providerCatalogs` in `domain/catalog.ts`: its families in
    tier order (the same position as a Claude family is that family's failover
-   equivalent), the family that backs its alias, the variant setting that names
+   equivalent), the family that backs its alias, the family each difficulty
+   band routes to and the one prose routes to, the variant setting that names
    an effort (`reasoningEffort` for most OpenAI-compatible servers), and a
    `release` parser that accepts only its standard model IDs. IDs must not
    parse for two providers. TypeScript rejects a provider without an entry.

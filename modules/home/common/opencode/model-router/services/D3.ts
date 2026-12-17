@@ -34,14 +34,14 @@ const Answer = Schema.Struct({
 
 const decodeAnswer = Schema.decodeUnknownOption(Schema.fromJsonString(Answer))
 
-const encodeQuestion = (state: string, criteria: readonly string[]) =>
+const encodeQuestion = (state: string, instructions: string, criteria: readonly string[]) =>
   JSON.stringify({
     model: classifier,
     state: state.slice(0, maxState),
     questions: {
       route: {
         type: "choice",
-        instructions: "Choose the least costly option capable of completing this task reliably.",
+        instructions,
         criteria: Object.fromEntries(criteria.map((text, index) => [`o${index + 1}`, text.slice(0, maxDescription)])),
       },
     },
@@ -90,11 +90,12 @@ const parseChoice = (text: string, optionCount: number) =>
     },
   })
 
-// Index of the chosen criterion; the caller enforces the deadline by interrupting.
-export const ask = (port: number, state: string, criteria: readonly string[]) =>
+// Index of the chosen criterion; the caller enforces the deadline by interrupting. The caller also owns the
+// instructions, because what the classifier is asked is what its accuracy depends on.
+export const ask = (port: number, state: string, instructions: string, criteria: readonly string[]) =>
   criteria.length < 2 || criteria.length > maxOptions
     ? Effect.die(new RangeError(`D3 questions need 2–${maxOptions} options, got ${criteria.length}`))
     : key.pipe(
-        Effect.flatMap((bearer) => post(port, encodeQuestion(state, criteria), bearer)),
+        Effect.flatMap((bearer) => post(port, encodeQuestion(state, instructions, criteria), bearer)),
         Effect.flatMap((text) => parseChoice(text, criteria.length)),
       )

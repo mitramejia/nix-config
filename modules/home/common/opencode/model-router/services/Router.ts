@@ -72,9 +72,10 @@ export const make = (policy: RoutingPolicy = defaultPolicy) =>
       isHealthy: (provider: ProviderID) => snapshot[provider]._tag === "Healthy",
     }))
 
-    // Family ID patterns are disjoint across providers, so a chosen ID names one entry.
+    // Family ID patterns are disjoint across providers, so a chosen ID names one entry. The alias's provider
+    // reads the task's difficulty, which own-provider scope makes the only provider in the pool anyway.
     const classify = Effect.fnUntraced(function* (input: RouteInput, pool: Arr.NonEmptyReadonlyArray<Entry>) {
-      const choice = yield* classifier.choose(input.text, Arr.map(pool, (entry) => entry.candidate), input.explicitEffort)
+      const choice = yield* classifier.choose(input.alias, input.text, Arr.map(pool, (entry) => entry.candidate), input.explicitEffort)
       const chosen = pool.find((entry) => entry.candidate.id === choice.model)
       if (!chosen) return yield* new ClassifierInvalidAnswer({ message: `classifier chose unknown model ${choice.model}` })
       return RouteDecision.Routed({ ref: withEffort({ providerID: chosen.providerID, id: chosen.candidate.id }, choice.effort) })
