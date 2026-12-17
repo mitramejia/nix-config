@@ -8,3 +8,4 @@ export { classifyFailure, type FailureKind, type ProviderFailure } from "./failu
 export { defaultPolicy, divertTarget, eligibleProviders, failoverTarget, shouldFailover, type RoutingPolicy } from "./policy"
 export { isProvider, providers, type ModelRef, type ProviderID } from "./provider"
 export { recovers, type Connection, type LoginEvent } from "./recovery"
+export { noRestriction, restrictChoice, type Pooled, type Restricted, type Restriction } from "./restriction"

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { Effect, Layer, Logger, Option } from "effect"
 import { TestClock } from "effect/testing"
-import type { CatalogModel } from "../domain"
+import { noRestriction, type CatalogModel, type Restriction } from "../domain"
 import * as Classifier from "./Classifier"
 import { ClassifierTimeout, type ClassifierError } from "./ClassifierError"
 import * as ProviderHealth from "./ProviderHealth"
@@ -17,6 +17,8 @@ function make(id: string, efforts = ["high"]): CatalogModel {
 }
 
 const models = [make("opus", ["high", "max"]), make("haiku", ["high"])]
+// Tier order is strongest first: opus, sonnet, haiku.
+const tiered = [make("opus", ["high", "max"]), make("sonnet", ["high"]), make("haiku", ["high"])]
 
 type Choose = Classifier.Interface["choose"]
 
@@ -24,11 +26,12 @@ const run = <A>(
   choose: Choose,
   body: (router: Router.Interface, health: ProviderHealth.Interface) => Effect.Effect<A>,
   logs: unknown[] = [],
+  restriction: Restriction = noRestriction,
 ) =>
   Effect.runPromise(Effect.gen(function* () {
     return yield* body(yield* Router.Service, yield* ProviderHealth.Service)
   }).pipe(
-    Effect.provide(Router.layer().pipe(Layer.provideMerge(Layer.mergeAll(
+    Effect.provide(Router.layer(undefined, restriction).pipe(Layer.provideMerge(Layer.mergeAll(
       Layer.succeed(Classifier.Service, Classifier.Service.of({ choose })),
       ProviderHealth.layer(),
     )))),
@@ -39,6 +42,32 @@ const input = (overrides: Partial<Router.RouteInput> = {}): Router.RouteInput =>
   ({ sessionID: "s", alias: "claude-agent", backing: { "claude-agent": "opus" }, text: "task", models, ...overrides })
 
 const failing = (error: ClassifierError): Choose => () => Effect.fail(error)
+
+test("a disabled model is not chosen: the strongest allowed model below it is routed, and the replacement is logged", async () => {
+  const logs: unknown[] = []
+  const decision = await run(() => Effect.succeed({ model: "opus", effort: "high" }), (router) =>
+    router.route(input({ models: tiered })), logs, { disabledModels: ["opus"], disabledEfforts: [] })
+  expect(decision).toEqual(RouteDecision.Routed({ ref: { providerID: "claude-agent", id: "sonnet", variant: "high" } }))
+  expect(logs).toContainEqual(["disabled model replaced by the strongest allowed model below it"])
+})
+
+test("a disabled effort is not requested, and other efforts still are", async () => {
+  const restriction = { disabledModels: [], disabledEfforts: ["max"] }
+  const disabled = await run(() => Effect.succeed({ model: "opus", effort: "max" }), (router) =>
+    router.route(input({ models: tiered })), [], restriction)
+  expect(disabled).toEqual(RouteDecision.Routed({ ref: { providerID: "claude-agent", id: "opus" } }))
+  const allowed = await run(() => Effect.succeed({ model: "opus", effort: "high" }), (router) =>
+    router.route(input({ models: tiered })), [], restriction)
+  expect(allowed).toEqual(RouteDecision.Routed({ ref: { providerID: "claude-agent", id: "opus", variant: "high" } }))
+})
+
+test("when nothing below a disabled model is allowed, the strongest allowed model is routed and the fallback is logged", async () => {
+  const logs: unknown[] = []
+  const decision = await run(() => Effect.succeed({ model: "haiku", effort: "high" }), (router) =>
+    router.route(input({ models: tiered })), logs, { disabledModels: ["haiku"], disabledEfforts: [] })
+  expect(decision).toEqual(RouteDecision.Routed({ ref: { providerID: "claude-agent", id: "opus", variant: "high" } }))
+  expect(logs).toContainEqual(["disabled model replaced by the strongest allowed model below it"])
+})
 
 test("a classified choice routes within the alias's provider with its effort", async () => {
   const offered: string[][] = []

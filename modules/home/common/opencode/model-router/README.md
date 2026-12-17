@@ -159,6 +159,10 @@ divert. Providers without a label in `notice.ts` are named by their ID.
 on the model it pinned. Manually switching to any other model opts the session
 out, including a switch made while classification runs.
 
+## Restrictions
+
+`private.modelRouter.disabledModels` and `private.modelRouter.disabledEfforts` (Home Manager, in `modules/home/common/opencode.nix`) are written to `model-router/restrictions.json` on rebuild and read at plugin setup. They apply after the classifier answers, so the classifier is not retrained and does not know about them. A disabled model is never routed: the strongest allowed model below it in tier order is used instead, or the strongest allowed model overall when none is below. The substitution is logged as "disabled model replaced by the strongest allowed model below it". A disabled effort is dropped from the routed request, including an effort the user named on the model. A missing file disables nothing; a malformed one fails plugin setup.
+
 ## Aliases and candidates
 
 Each provider's rules live in `providerCatalogs` (`domain/catalog.ts`). An

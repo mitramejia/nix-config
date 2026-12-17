@@ -137,6 +137,10 @@
   pluginNodeModules = import ./opencode/node-modules.nix {inherit pkgs unstablePkgs upstreamPackage;};
   localPluginsCheck = import ./opencode/local-plugins-check.nix {inherit pkgs unstablePkgs config upstreamPackage pluginNodeModules;};
   json = pkgs.formats.json {};
+  # Read at plugin setup from the router's config directory (model-router/config.ts).
+  modelRouterRestrictions = json.generate "model-router-restrictions.json" {
+    inherit (config.private.modelRouter) disabledModels disabledEfforts;
+  };
   mcp = import ./mcp-servers.nix;
   mcpServers =
     (import ./opencode-mcp-servers.nix {
@@ -265,6 +269,22 @@
       ]
       (builtins.readFile ./opencode/mutable-config.test.sh));
 in {
+  # Read by the model router after the classifier answers; the classifier itself is not retrained.
+  options.private.modelRouter = {
+    disabledModels = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [];
+      example = ["opus"];
+      description = "Model IDs as OpenCode lists them, which the model router never routes to. A disabled pick is replaced by the strongest allowed model below it.";
+    };
+    disabledEfforts = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [];
+      example = ["max"];
+      description = "Reasoning efforts the model router never requests.";
+    };
+  };
+
   options.private.mcpCatalogAdaptersCheck = lib.mkOption {
     type = lib.types.package;
     internal = true;
@@ -378,7 +398,8 @@ in {
           "model-router-tui/notices.ts" = "${./opencode}/model-router-tui/notices.ts";
           "plugins/herdr-agent-state/tui.ts" = ./opencode/plugins/herdr-agent-state/tui.ts;
         }
-        // lib.listToAttrs (map (file: lib.nameValuePair "model-router/${file}" "${./opencode}/model-router/${file}") routerFiles));
+        // lib.listToAttrs (map (file: lib.nameValuePair "model-router/${file}" "${./opencode}/model-router/${file}") routerFiles)
+        // {"model-router/restrictions.json" = modelRouterRestrictions;});
 
     # OpenCode rewrites both files at runtime: Headroom edits opencode.json, and
     # the vim mode toggle persists to V2 cli.json. This reconciler is their sole

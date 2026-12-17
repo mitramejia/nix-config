@@ -6,6 +6,7 @@ import path from "node:path"
 // classifier's bearer key is minted 0600 by its service at start, and this is
 // only where both sides agree the file lives (DECISION_API_KEY overrides it).
 const stateHome = process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local/state")
+const configHome = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config")
 
 // The classifier name is set once, in classifier.json beside this file. The
 // classifier service and acceptance.mjs read the same file.
@@ -15,6 +16,8 @@ export const routerConfig = {
   port: 18791,
   apiKeyFile: path.join(stateHome, "decision-model-server", "api-key"),
   apiKeyEnv: "DECISION_API_KEY",
+  // Written by Home Manager from `private.modelRouter`; absent means nothing is disabled.
+  restrictionsFile: path.join(configHome, "opencode", "model-router", "restrictions.json"),
   budgetMs: 5000,
   maxPinnedSessions: 256,
   classifier: typeof classifierName === "string" ? classifierName : "",
@@ -30,7 +33,7 @@ function validateConfig(config: typeof routerConfig): void {
       !Number.isInteger(config.maxOptions) || config.maxOptions < 2 || config.maxOptions > 8 ||
       [config.budgetMs, config.maxPinnedSessions, config.maxState, config.maxDescription, config.maxResponse]
         .some((value) => !Number.isSafeInteger(value) || value < 1) ||
-      !config.classifier || !path.isAbsolute(config.apiKeyFile) || !config.apiKeyEnv) {
+      !config.classifier || !path.isAbsolute(config.apiKeyFile) || !path.isAbsolute(config.restrictionsFile) || !config.apiKeyEnv) {
     throw new Error("Invalid model router configuration")
   }
 }

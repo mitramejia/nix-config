@@ -1,7 +1,8 @@
 import { Array as Arr, Context, Effect, Layer, Option } from "effect"
 import {
-  candidates, classifyFailure, defaultPolicy, divertTarget, eligibleProviders, failoverTarget, providers, shouldFailover,
-  type Candidate, type CatalogModel, type ModelRef, type ProviderFailure, type ProviderID, type RoutingPolicy,
+  candidates, classifyFailure, defaultPolicy, divertTarget, eligibleProviders, failoverTarget, noRestriction, providers, restrictChoice,
+  shouldFailover, type Candidate, type CatalogModel, type ModelRef, type ProviderFailure, type ProviderID, type Restriction,
+  type RoutingPolicy,
 } from "../domain"
 import * as Classifier from "./Classifier"
 import { ClassifierInvalidAnswer } from "./ClassifierError"
@@ -44,12 +45,12 @@ const withEffort = (ref: Omit<ModelRef, "variant">, variant: string | undefined)
 const catalog = (models: readonly CatalogModel[]) =>
   Object.fromEntries(providers.map((provider) => [provider, candidates(models, false, provider)]))
 
-// The alias's exact backing model in its own provider, keeping an explicit effort only if it exists there.
-const fallback = (input: RouteInput, cause: FallbackCause): RouteDecision => {
+// The alias's exact backing model in its own provider, keeping an explicit effort only if it exists there and is not disabled.
+const fallback = (input: RouteInput, cause: FallbackCause, restriction: Restriction): RouteDecision => {
   const { alias, backing, explicitEffort, models } = input
   const base = candidates(models, true, alias).find((candidate) => candidate.id === backing[alias])
   if (!base) return RouteDecision.Skipped({ reason: "NoFallbackModel" })
-  const supported = explicitEffort !== undefined && models
+  const supported = explicitEffort !== undefined && !restriction.disabledEfforts.includes(explicitEffort) && models
     .find((model) => model.providerID === alias && model.id === base.id)
     ?.variants.some((variant) => variant.id === explicitEffort)
   return RouteDecision.Fallback({ ref: withEffort({ providerID: alias, id: base.id }, supported ? explicitEffort : undefined), cause })
@@ -62,7 +63,7 @@ const fallbackReason = (cause: FallbackCause, aliasHealthy: boolean) =>
       ? "no candidates; using the alias's backing model"
       : "alias provider down, no healthy alternative; using the alias's backing model"
 
-export const make = (policy: RoutingPolicy = defaultPolicy) =>
+export const make = (policy: RoutingPolicy = defaultPolicy, restriction: Restriction = noRestriction) =>
   Effect.gen(function* () {
     const classifier = yield* Classifier.Service
     const health = yield* ProviderHealth.Service
@@ -73,12 +74,22 @@ export const make = (policy: RoutingPolicy = defaultPolicy) =>
     }))
 
     // Family ID patterns are disjoint across providers, so a chosen ID names one entry. The alias's provider
-    // reads the task's difficulty, which own-provider scope makes the only provider in the pool anyway.
+    // reads the task's difficulty, which own-provider scope makes the only provider in the pool anyway. The
+    // restriction applies to the answer only: the classifier was asked over the full pool.
     const classify = Effect.fnUntraced(function* (input: RouteInput, pool: Arr.NonEmptyReadonlyArray<Entry>) {
       const choice = yield* classifier.choose(input.alias, input.text, Arr.map(pool, (entry) => entry.candidate), input.explicitEffort)
       const chosen = pool.find((entry) => entry.candidate.id === choice.model)
       if (!chosen) return yield* new ClassifierInvalidAnswer({ message: `classifier chose unknown model ${choice.model}` })
-      return RouteDecision.Routed({ ref: withEffort({ providerID: chosen.providerID, id: chosen.candidate.id }, choice.effort) })
+      const restricted = restrictChoice(pool, chosen, choice.effort, restriction)
+      if (!restricted.entry) return yield* Effect.fail(new NoCandidates({ alias: input.alias }))
+      if (restricted.substituted) {
+        yield* Effect.logInfo("disabled model replaced by the strongest allowed model below it").pipe(
+          Effect.annotateLogs({ disabled: chosen.candidate.id, to: restricted.entry.candidate.id }),
+        )
+      }
+      return RouteDecision.Routed({
+        ref: withEffort({ providerID: restricted.entry.providerID, id: restricted.entry.candidate.id }, restricted.effort),
+      })
     })
 
     const route = Effect.fn("Router.route")(
@@ -102,7 +113,7 @@ export const make = (policy: RoutingPolicy = defaultPolicy) =>
           Effect.catch((cause) =>
             Effect.logWarning(fallbackReason(cause, isHealthy(alias))).pipe(
               Effect.annotateLogs({ cause: cause._tag }),
-              Effect.as(fallback(input, cause)),
+              Effect.as(fallback(input, cause, restriction)),
             )),
         )
         yield* Effect.logInfo("route decided").pipe(Effect.annotateLogs({ outcome: decision._tag }))
@@ -135,4 +146,5 @@ export const make = (policy: RoutingPolicy = defaultPolicy) =>
     return Service.of({ route, failover })
   })
 
-export const layer = (policy: RoutingPolicy = defaultPolicy) => Layer.effect(Service, make(policy))
+export const layer = (policy: RoutingPolicy = defaultPolicy, restriction: Restriction = noRestriction) =>
+  Layer.effect(Service, make(policy, restriction))

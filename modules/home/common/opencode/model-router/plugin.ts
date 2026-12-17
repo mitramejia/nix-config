@@ -2,6 +2,7 @@ import { Plugin } from "@opencode/plugin"
 import { Cause, Effect, Layer, ManagedRuntime, Option } from "effect"
 import { Aliases } from "./adapters/aliases"
 import * as HostLive from "./adapters/HostLive"
+import { loadRestriction } from "./adapters/restrictions"
 import { makeHandlers } from "./adapters/session"
 import type { LoginEvent } from "./domain"
 import { Classifier, makeRouterLayer, type RouterOptions } from "./index"
@@ -19,7 +20,10 @@ export function createModelRouter({ classifierLayer, ...options }: ModelRouterOp
       const aliases = new Aliases()
       const handlers = makeHandlers(aliases)
       const runtime = ManagedRuntime.make(Layer.mergeAll(
-        makeRouterLayer(classifierLayer ?? Classifier.layer(options.classifier), options),
+        makeRouterLayer(classifierLayer ?? Classifier.layer(options.classifier), {
+          ...options,
+          restriction: options.restriction ?? loadRestriction(),
+        }),
         HostLive.layer(ctx),
       ))
       type Services = ManagedRuntime.ManagedRuntime.Services<typeof runtime>
