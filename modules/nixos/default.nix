@@ -110,6 +110,20 @@ in {
   services.pulseaudio.enable = false;
   zramSwap.enable = true;
 
+  # Apply the balanced power profile at boot. power-profiles-daemon does not
+  # persist the profile across reboots on its own.
+  systemd.services.power-profile-balanced = {
+    description = "Set power profile to balanced";
+    wantedBy = ["multi-user.target"];
+    after = ["power-profiles-daemon.service"];
+    requires = ["power-profiles-daemon.service"];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${pkgs.power-profiles-daemon}/bin/powerprofilesctl set balanced";
+    };
+  };
+
   security = {
     rtkit.enable = true;
     polkit = {

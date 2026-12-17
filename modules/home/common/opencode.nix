@@ -45,22 +45,66 @@
   # client and the Unsloth Studio API key. `op run --environment` takes an ID,
   # not a name. Empty disables it.
   opEnvironmentId = "daoxqqnewmomp3yzataoul5jq4";
-  # Starts a command with the Google OAuth client secret from 1Password. OpenCode
-  # resolves `{env:...}` while loading its config, so the variable has to exist
-  # before the process starts. `op run` injects it per launch: nothing is cached
-  # on disk and a rotated secret is picked up on the next start. The GitHub token
-  # does not need this; the github-gh-auth plugin supplies it. If 1Password is
-  # missing, locked or denied, OpenCode still starts, only without the secret.
+  # Days a fetched secret stays usable, counted from the fetch and not from use.
+  mcpSecretsCacheDays = 3;
+  # Starts a command with the Google OAuth client secret and the Unsloth key from
+  # 1Password. OpenCode resolves `{env:...}` while loading its config, so the
+  # variables have to exist before the process starts. 1Password authorizes `op`
+  # per terminal, so every new pane would prompt; a file in XDG_RUNTIME_DIR
+  # (per-user tmpfs, so RAM only) carries the values between launches instead.
+  # Its mtime is the fetch time. Without that directory, as on macOS, `op run`
+  # injects them per launch and nothing is written. The GitHub token does not
+  # need this; the github-gh-auth plugin supplies it. If 1Password is missing,
+  # locked or denied, OpenCode still starts, only without the secrets.
   withMcpSecrets = pkgs.writeShellScript "with-mcp-secrets" (
     if opEnvironmentId == ""
     then ''exec "$@"''
     else ''
-      if [ -z "''${OPENCODE_MCP_SECRETS:-}" ] && command -v op >/dev/null 2>&1; then
-        if timeout 60 op run --environment ${opEnvironmentId} --no-masking -- true >/dev/null 2>&1; then
-          export OPENCODE_MCP_SECRETS=1
-          exec op run --environment ${opEnvironmentId} --no-masking -- "$@"
-        fi
+      op_run() {
+        ${pkgs.coreutils}/bin/timeout 60 op run --environment ${opEnvironmentId} --no-masking -- "$@" >/dev/null 2>&1
+      }
+      warn() {
         echo "opencode: could not load MCP secrets from 1Password; Google MCP servers will not sign in." >&2
+      }
+      cache_is_fresh() {
+        [ -n "$(${pkgs.findutils}/bin/find "$mcp_cache" -maxdepth 0 -type f -user "$UID" -mtime -${toString mcpSecretsCacheDays} 2>/dev/null)" ]
+      }
+      # A subshell, so the umask, trap and unset stay out of the started command.
+      # Inherited values are unset so that only what 1Password returns is cached.
+      fetch_cache() (
+        umask 077
+        unset GMAIL_MCP_CLIENT_SECRET UNSLOTH_API_KEY
+        tmp="$(${pkgs.coreutils}/bin/mktemp "$mcp_cache.XXXXXX")" || exit 1
+        trap '${pkgs.coreutils}/bin/rm -f "$tmp"' EXIT
+        op_run ${pkgs.bash}/bin/bash -c '
+          [ -n "$GMAIL_MCP_CLIENT_SECRET" ] || exit 1
+          {
+
+            printf "GMAIL_MCP_CLIENT_SECRET=%q\n" "$GMAIL_MCP_CLIENT_SECRET"
+            [ -z "$UNSLOTH_API_KEY" ] || printf "UNSLOTH_API_KEY=%q\n" "$UNSLOTH_API_KEY"
+          } >"$1"
+        ' _ "$tmp" && ${pkgs.coreutils}/bin/mv -fT "$tmp" "$mcp_cache"
+      )
+
+      if [ -z "''${OPENCODE_MCP_SECRETS:-}" ]; then
+        if [ -n "''${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] && [ -O "$XDG_RUNTIME_DIR" ]; then
+          mcp_cache="$XDG_RUNTIME_DIR/opencode-mcp-secrets.env"
+          if ! cache_is_fresh && command -v op >/dev/null 2>&1; then
+            fetch_cache || warn
+          fi
+          if cache_is_fresh; then
+            set -a
+            . "$mcp_cache"
+            set +a
+            export OPENCODE_MCP_SECRETS=1
+          fi
+        elif command -v op >/dev/null 2>&1; then
+          if op_run true; then
+            export OPENCODE_MCP_SECRETS=1
+            exec op run --environment ${opEnvironmentId} --no-masking -- "$@"
+          fi
+          warn
+        fi
       fi
       exec "$@"
     ''

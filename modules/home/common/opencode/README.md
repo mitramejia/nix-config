@@ -161,10 +161,28 @@ approval prompts apply.
 
 ## MCP secrets
 
-`oc` starts under `op run --environment`, which injects
-`GMAIL_MCP_CLIENT_SECRET` and `UNSLOTH_API_KEY` from the 1Password Environment in
-`opEnvironmentId`.
-Nothing is cached on disk, so a rotated secret takes effect on the next start.
+`oc` loads `GMAIL_MCP_CLIENT_SECRET` and `UNSLOTH_API_KEY` from the 1Password
+Environment in `opEnvironmentId` and passes them to OpenCode.
+
+On NixOS the first launch asks 1Password and keeps both values in
+`$XDG_RUNTIME_DIR/opencode-mcp-secrets.env` (mode 0600). Later launches, from any
+terminal, read that file and don't call `op`. The file is in RAM only. It is
+used for 3 days from the fetch (`mcpSecretsCacheDays`). A reboot clears it
+sooner, and so does a full logout unless lingering is enabled for your user
+(`loginctl show-user "$USER" -p Linger`). An expired file is ignored but stays
+until the next successful fetch replaces it. While the file exists, any process
+running as your user can read it. After rotating a secret, delete it so the next `oc` fetches the new value:
+
+```sh
+rm "$XDG_RUNTIME_DIR/opencode-mcp-secrets.env"
+```
+
+Without `XDG_RUNTIME_DIR`, as on macOS, `oc` runs under `op run` on every launch
+and writes nothing.
+
+If 1Password is locked, denies the request or takes over 60 seconds, `oc` prints
+a warning and starts OpenCode without the secrets.
+
 A bare `opencode` does not get the secret; export the variables yourself when
 running it directly. The OAuth client ID is public and lives in
 `opencode-mcp-servers.nix`. The GitHub token comes from `gh auth token` through

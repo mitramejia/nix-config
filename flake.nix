@@ -67,6 +67,7 @@
       };
       unstablePkgs = mkUnstablePkgs host.system;
       hyprlandPkgs = import ./flake/hyprland-packages.nix {inherit inputs host pkgs;};
+      ardiaPackage = import ./flake/ardia-package.nix {inherit inputs host pkgs;};
     in
       nixpkgs.lib.nixosSystem {
         inherit (host) system;
@@ -74,6 +75,7 @@
           inherit
             inputs
             host
+            ardiaPackage
             hyprlandPkgs
             unstablePkgs
             ;

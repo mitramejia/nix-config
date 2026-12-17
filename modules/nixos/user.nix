@@ -1,6 +1,7 @@
 {
   pkgs,
   inputs,
+  ardiaPackage,
   hyprlandPkgs,
   unstablePkgs,
   host,
@@ -21,6 +22,7 @@ in
       inherit
         inputs
         host
+        ardiaPackage
         hyprlandPkgs
         unstablePkgs
         ;

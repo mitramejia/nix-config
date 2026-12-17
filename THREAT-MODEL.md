@@ -156,8 +156,12 @@ and a password-manager CLI. Each remote MCP endpoint is its vendor's own domain.
     `oauth` false and an empty bearer header; `gh` errors are never logged. Enforced: `github-gh-auth.ts` `setup`.
   - I17 The command-rewrite hook passes the agent's command to `rtk` as one argument, never as shell source, and
     leaves permission evaluation to OpenCode. Enforced: `opencode/plugins/rtk.ts` `setup` (`execFile`).
-  - I18 The MCP secret cache is created with `umask 077` and lives outside the repository and the store; the
-    reconciled configs are written owner-only. Enforced: `opencode.nix` `launcher`; the reconciler (mode 0600).
+  - I18 The MCP secret cache is written only to `$XDG_RUNTIME_DIR` (per-user tmpfs on NixOS), mode 0600, never to
+    the repository or the store. `oc` ignores it 3 days after the fetch; a reboot removes it, as does a full
+    logout unless the user lingers. An expired file stays until then or the next fetch. While the file exists,
+    any process of the user (P6), agent sessions included, can read it. Without that directory (macOS) nothing
+    is cached. The reconciled configs are written owner-only. Enforced: `opencode.nix` `withMcpSecrets`; the
+    reconciler (mode 0600).
   - I19 The mutable-config reconciler is the only writer of OpenCode config from Nix, and the shared MCP set
     is what it seeds. Enforced: `opencode.nix` `config.assertions`.
   - I20 The read-only subagents — the reviewer, planner, scout and triage profiles — are denied the edit action
@@ -165,7 +169,7 @@ and a password-manager CLI. Each remote MCP endpoint is its vendor's own domain.
     redirect asks even inside it. Enforced: `opencode.nix` `prReviewerAgent`; `opencode/agents/*.md`.
   - I21 Third-party skills are enabled by explicit name or by named source; removed MCP servers stay absent.
     Enforced: `agent-skills.nix` `skills.enable`, `skills.enableAll`; `opencode.nix` `mcpCatalogAdaptersCheck`.
-- sinks: shell execution by agents; `gh auth token`; `op run`; sourcing of the secret cache file by `oc`;
+- sinks: shell execution by agents; `gh auth token`; `op run`; sourcing of the tmpfs secret cache by `oc`;
   Gmail read, compose, and modify scopes; publishing through the GitHub and Linear MCP servers.
 
 ### S5 Supply chain and rebuild pipeline
