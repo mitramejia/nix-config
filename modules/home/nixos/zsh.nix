@@ -30,6 +30,9 @@
       theme = "";
     };
     initContent = ''
+      # Ctrl+D on an empty prompt must not exit the shell (it closes the Herdr pane).
+      setopt IGNORE_EOF
+
       export PATH="/home/mitra/.local/bin:$PATH"
 
       if command -v scmpuff 2>&1 >/dev/null
