@@ -165,12 +165,6 @@ group = "desktop"
 [inputs.superwhisper.follows]
 nixpkgs = "nixpkgs"
 
-[inputs.vimcode]
-url = "github:oribarilan/vimcode"
-group = "tools"
-type = "fetch"
-tag = "v{version}"
-
 [inputs.vim-herdr-navigation]
 url = "github:paulbkim-dev/vim-herdr-navigation"
 group = "tools"
