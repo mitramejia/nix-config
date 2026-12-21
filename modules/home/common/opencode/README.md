@@ -159,6 +159,15 @@ Scopes are read, compose, and modify (`gmail.readonly`, `gmail.compose`,
 Sending mail stays with the account owner's review: the MCP server's own
 approval prompts apply.
 
+## Unsloth Studio MCP
+
+The `unsloth-studio` server exposes the Unsloth Studio desktop app's own MCP
+endpoint (`http://127.0.0.1:8888/mcp/`), beside the OpenAI-compatible provider
+in [Local model providers](#local-model-providers). It authenticates with the
+same `UNSLOTH_API_KEY` the provider uses, loaded from the 1Password environment,
+so the key never enters the repo. Studio must be running for the server to
+connect.
+
 ## MCP secrets
 
 `oc` loads `GMAIL_MCP_CLIENT_SECRET` and `UNSLOTH_API_KEY` from the 1Password

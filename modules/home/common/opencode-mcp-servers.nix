@@ -1,6 +1,4 @@
-{
-  lib,
-}: let
+{lib}: let
   mcp = import ./mcp-servers.nix;
   catalog = mcp.catalog;
   servers = lib.genAttrs mcp.membership.opencode (
@@ -34,6 +32,14 @@ in rec {
         servers.context7
         // {
           headers.CONTEXT7_API_KEY = "{env:CONTEXT7_API_KEY}";
+        };
+      # Studio's MCP endpoint shares the provider's port and key
+      # (UNSLOTH_API_KEY, from the 1Password environment).
+      unsloth-studio =
+        servers.unsloth-studio
+        // {
+          oauth = false;
+          headers.Authorization = "Bearer {env:UNSLOTH_API_KEY}";
         };
       # Google's Workspace MCP servers share the Gmail OAuth client (created with
       # "Use this client for an AI-powered agent"; see the Gmail MCP section in

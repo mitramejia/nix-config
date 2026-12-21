@@ -16,6 +16,7 @@
     tax.url = "https://tax-mcp.bookeeping.ai/mcp";
     multica.url = "https://api.multica.ai/w/mitra-mejia/mcp";
     robinhood.url = "https://agent.robinhood.com/mcp/trading";
+    unsloth-studio.url = "http://127.0.0.1:8888/mcp/";
   };
 
   membership.opencode = [
@@ -35,5 +36,6 @@
     "tax"
     "multica"
     "robinhood"
+    "unsloth-studio"
   ];
 }
