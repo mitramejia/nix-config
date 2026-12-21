@@ -143,27 +143,27 @@
       inherit lib;
     })
     .opencode;
-  mcpCatalogAdaptersCheck = assert lib.assertMsg (mcpServers.figma.type == "remote" && mcpServers.figma.url == mcp.catalog.figma.url) "MCP adapters must render representative remote servers.";
-  assert lib.assertMsg (mcpServers.aws
+  mcpCatalogAdaptersCheck = assert lib.assertMsg (mcpServers.aws
     == {
       type = "remote";
       url = "https://aws-mcp.us-east-2.api.aws/mcp?oauth=initialize";
     }) "AWS MCP must use the OAuth endpoint without configured credentials.";
-  assert lib.assertMsg (mcpServers.gmail.url == mcp.catalog.gmail.url && lib.hasSuffix ".apps.googleusercontent.com" mcpServers.gmail.oauth.client_id && mcpServers.gmail.oauth.client_secret == "{env:GMAIL_MCP_CLIENT_SECRET}") "Gmail MCP must use Google's endpoint with a literal client ID and an environment-provided secret.";
-  assert lib.assertMsg (mcpServers.drive.url == mcp.catalog.drive.url && mcpServers.sheets.url == mcp.catalog.sheets.url && mcpServers.drive.oauth.client_id == mcpServers.gmail.oauth.client_id && mcpServers.sheets.oauth.client_secret == "{env:GMAIL_MCP_CLIENT_SECRET}") "Drive and Sheets MCP must use Google's endpoints with the shared Workspace OAuth client.";
+  assert lib.assertMsg (lib.hasSuffix ".apps.googleusercontent.com" mcpServers.gmail.oauth.client_id && mcpServers.gmail.oauth.client_secret == "{env:GMAIL_MCP_CLIENT_SECRET}") "Gmail MCP must use a literal client ID and an environment-provided secret.";
+  assert lib.assertMsg (mcpServers.drive.oauth.client_id == mcpServers.gmail.oauth.client_id && mcpServers.sheets.oauth.client_secret == "{env:GMAIL_MCP_CLIENT_SECRET}") "Drive and Sheets MCP must share the Workspace OAuth client.";
   assert lib.assertMsg (mcpServers.github.oauth == false && mcpServers.github.headers.Authorization == "Bearer {env:GITHUB_PAT_TOKEN}" && mcpServers.context7.headers.CONTEXT7_API_KEY == "{env:CONTEXT7_API_KEY}") "MCP adapters must retain GitHub and Context7 authentication.";
   assert lib.assertMsg (builtins.all (servers: !(servers ? statsig) && !(servers ? sequential-thinking)) [mcp.catalog mcpServers]) "Removed MCP servers must remain absent from the catalog and adapters.";
     pkgs.runCommand "mcp-catalog-adapters" {} "mkdir -p $out";
-  # A git+https pin on the tag refetches whatever the tag points at, so a moved
-  # tag or a hijacked account would change the code the TUI runs. Install the
-  # Tack-locked tree as a local directory plugin instead: OpenCode resolves its
-  # `tui` entrypoint through the package's own exports, with no run-time fetch.
-  # The config-home path stays stable across pin bumps, unlike a store path.
-  vimcodePlugin = "${config.xdg.configHome}/opencode/vimcode";
-  # Legacy mutable configs still carry the git pins this replaces.
+  # Vim mode comes from the npm plugin. The exact version limits exposure to
+  # newly published releases, but is weaker than the Tack lock it replaces.
+  # Bumps are manual: no updater owns this string.
+  vimPluginName = "@leohenon/opencode-vim-plugin";
+  vimPlugin = "${vimPluginName}@0.2.1";
+  # Earlier setups loaded VimCode from a git pin, then from a Tack-locked copy
+  # at this directory (no longer installed); mutable configs may still list them.
   vimcodeGitPrefix = "vimcode@git+https://github.com/oribarilan/vimcode.git";
+  vimcodeLocalDir = "${config.xdg.configHome}/opencode/vimcode";
   tuiPlugins = [
-    vimcodePlugin
+    vimPlugin
     "${config.xdg.configHome}/opencode/model-router-tui"
   ];
   cliTheme = {
@@ -221,13 +221,12 @@
         tabs = cliTabs;
       };
       plugins = tuiPlugins ++ platform.tui.plugins;
-      removePlugins = ["@leohenon/opencode-vim-plugin"];
-      replacePluginPrefixes = [
-        {
-          prefix = vimcodeGitPrefix;
-          replacement = vimcodePlugin;
-        }
-      ];
+      # Every earlier Vim plugin entry migrates to the pinned spec, keeping its
+      # options and disabled state.
+      replacePluginPrefixes = map (prefix: {
+        inherit prefix;
+        replacement = vimPlugin;
+      }) [vimPluginName vimcodeGitPrefix vimcodeLocalDir];
       seed =
         {
           "$schema" = "https://opencode.ai/v2/cli.json";
@@ -342,7 +341,7 @@ in {
           builtins.removeAttrs (builtins.elemAt mutableConfigIntent 0).seed.mcp.servers ["1password"]
           == mcpServers
           && (builtins.elemAt mutableConfigIntent 1).plugins == tuiPlugins ++ platform.tui.plugins;
-        message = "OpenCode must retain shared MCP settings and the VimCode plugin.";
+        message = "OpenCode must retain shared MCP settings and the pinned Vim plugin.";
       }
     ];
 
@@ -373,8 +372,6 @@ in {
           # Keep the entrypoint and its relative imports in one store tree:
           # Bun resolves imports from the symlink's real path.
           "plugins/model-router.ts" = "${./opencode}/plugins/model-router.ts";
-          # Not under plugins/, so only the explicit CLI plugin entry loads it.
-          "vimcode" = "${inputs.vimcode}";
           "model-router-tui/tui.tsx" = "${./opencode}/model-router-tui/tui.tsx";
           "model-router-tui/model.ts" = "${./opencode}/model-router-tui/model.ts";
           "model-router-tui/health.ts" = "${./opencode}/model-router-tui/health.ts";

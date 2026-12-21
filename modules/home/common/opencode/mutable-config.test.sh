@@ -8,7 +8,6 @@
         const opencode = JSON.parse(fs.readFileSync("fixture/opencode.json"));
         const tui = JSON.parse(fs.readFileSync("fixture/cli.json"));
         assert.deepEqual(opencode, intent[0].seed);
-        assert.deepEqual(opencode.providers, intent[0].seed.providers);
         assert.equal(opencode.default_agent, "planner");
         assert.equal(opencode.model, "claude-agent/auto");
          assert.deepEqual(tui, intent[1].seed);
@@ -41,13 +40,14 @@
             }
           }
         }));
+         const vimEntries = JSON.parse(fs.readFileSync("@INTENT_FILE@"))[1].replacePluginPrefixes.map(({prefix}) => prefix);
          fs.writeFileSync("fixture/cli.json", JSON.stringify({
            theme: {name: "tokyonight", mode: "dark"},
            keybinds: {leader: "comma", "session.new": "ctrl+n"},
            terminal: {copy: "manual"},
            scroll: {speed: 7},
            plugin: [["cli-tuple@1", {keep: true}]],
-           plugins: [{package: "vimcode@git+https://github.com/oribarilan/vimcode.git#v0.15.3", options: {keep: "vimcode"}}]
+           plugins: [{package: "@leohenon/opencode-vim-plugin@0.0.1", options: {keep: "vim"}}]
          }));
          fs.writeFileSync("fixture/tui.json", JSON.stringify({
            keybinds: {leader: "space", session_new: "ctrl+t", input_move_left: "ctrl+h"},
@@ -58,9 +58,8 @@
            scroll_acceleration: {enabled: true},
            diff_style: "stacked",
           plugin: [
-            "@leohenon/opencode-vim-plugin",
-            "vimcode@git+https://github.com/oribarilan/vimcode.git#v0.15.1",
-            "vimcode@git+https://github.com/oribarilan/vimcode.git#v0.14.0",
+            ...vimEntries,
+            "@leohenon/opencode-vim-plugin@0.0.1",
             "user-plugin@1"
           ]
         }));
@@ -111,13 +110,15 @@
          assert.deepEqual(tui.plugins.find((p) => p.package === "cli-tuple@1"), {package: "cli-tuple@1", options: {keep: true}});
          assert(!("plugin" in tui));
          assert(tui.plugins.includes("user-plugin@1"));
-         assert(!tui.plugins.includes("@leohenon/opencode-vim-plugin"));
-         // Every superseded VimCode git pin collapses into the single local
-         // plugin directory, retaining user options and dropping the fetch.
-         const [vimcode] = intent[1].replacePluginPrefixes;
-         assert(intent[1].plugins.includes(vimcode.replacement));
-         assert(!tui.plugins.some((plugin) => (plugin.package ?? plugin).replace(/^-/, "").startsWith(vimcode.prefix)));
-         assert.deepEqual(tui.plugins.filter((plugin) => (plugin.package ?? plugin) === vimcode.replacement), [{package: vimcode.replacement, options: {keep: "vimcode"}}]);
+         // Every superseded Vim entry (npm, git pin, local copy) collapses into
+         // the single pinned spec, retaining user options.
+         const [vim] = intent[1].replacePluginPrefixes;
+         assert(intent[1].plugins.includes(vim.replacement));
+         const nameOf = (plugin) => (plugin.package ?? plugin).replace(/^-/, "");
+         for (const {prefix, replacement} of intent[1].replacePluginPrefixes) {
+           assert(!tui.plugins.some((plugin) => nameOf(plugin).startsWith(prefix) && nameOf(plugin) !== replacement), prefix);
+         }
+         assert.deepEqual(tui.plugins.filter((plugin) => nameOf(plugin) === vim.replacement), [{package: vim.replacement, options: {keep: "vim"}}]);
        '
       cp "$fixture/cli.json" before-cli.json
       cp "$fixture/opencode.json" before-opencode.json
@@ -157,7 +158,7 @@
       node -e '
         const fs = require("fs");
         fs.writeFileSync("fixture/disabled/cli.json", JSON.stringify({
-          plugins: ["-vimcode@git+https://github.com/oribarilan/vimcode.git#v0.15.3", {package: "local-plugin", options: {enabled: false}}],
+          plugins: ["-@leohenon/opencode-vim-plugin@0.0.1", {package: "local-plugin", options: {enabled: false}}],
           mouse: false
         }));
       '
@@ -166,10 +167,23 @@
         const assert = require("assert");
         const intent = require("@INTENT_FILE@");
         const cli = require("./fixture/disabled/cli.json");
-        const [vimcode] = intent[1].replacePluginPrefixes;
-        const otherManagedPlugins = intent[1].plugins.filter((plugin) => plugin !== vimcode.replacement);
-        assert.deepEqual(cli.plugins, ["-" + vimcode.replacement, {package: "local-plugin", options: {enabled: false}}, ...otherManagedPlugins]);
+        const [vim] = intent[1].replacePluginPrefixes;
+        const otherManagedPlugins = intent[1].plugins.filter((plugin) => plugin !== vim.replacement);
+        assert.deepEqual(cli.plugins, ["-" + vim.replacement, {package: "local-plugin", options: {enabled: false}}, ...otherManagedPlugins]);
         assert.equal(cli.mouse, false);
+      '
+      mkdir "$fixture/boundary"
+      echo '{"plugins":["@leohenon/opencode-vim-plugin-other@1",{"package":"@leohenon/opencode-vim-plugin@0.1.0","options":{"keep":"old"}}]}' > "$fixture/boundary/cli.json"
+      @RECONCILER@ "$fixture/boundary" @INTENT_FILE@
+      node -e '
+        const assert = require("assert");
+        const intent = require("@INTENT_FILE@");
+        const cli = require("./fixture/boundary/cli.json");
+        const [{replacement}] = intent[1].replacePluginPrefixes;
+        // Sibling names are not migrated; an older pin moves to the current one.
+        assert(cli.plugins.includes("@leohenon/opencode-vim-plugin-other@1"));
+        assert.deepEqual(cli.plugins.filter((p) => (p.package ?? p) === replacement), [{package: replacement, options: {keep: "old"}}]);
+        assert(!cli.plugins.some((p) => (p.package ?? p) === "@leohenon/opencode-vim-plugin@0.1.0"));
       '
       rm "$fixture/cli.json"
       @RECONCILER@ "$fixture" @INTENT_FILE@

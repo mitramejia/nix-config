@@ -6,7 +6,8 @@ alias now supplies CLI defaults, including Darwin's Ctrl+X leader.
 
 The reconciler converts singular V1 `plugin` arrays and `[package, options]`
 tuples to V2 `plugins` entries. It retains user settings, plugin options and MCP
-overrides, upgrades legacy VimCode git pins to v0.19.1, and preserves disable
+overrides, migrates earlier Vim plugin entries (npm, VimCode git pin or local
+copy) to the pinned `@leohenon/opencode-vim-plugin`, and preserves disable
 directives. Existing CLI keybindings win over migrated `tui.json` keybindings;
 the pinned upstream command map supplies V1-to-V2 names. File-backed theme,
 mouse, cursor, attention, leader timing, scroll and stacked-diff preferences
@@ -253,28 +254,7 @@ node modules/home/common/opencode/plugins.acceptance.mjs /path/to/opencode /path
 
 This owns isolated `serve --stdio` child processes with fake credentials and
 separate config/data/state. It never contacts or restarts a shared service.
-It does not instantiate the TUI; the parent performed the separate pane checks
-recorded below.
-
-### Validation recorded 2026-10-13
-
-- The parent reran headless acceptance, `loaderCheck`, `localPluginsCheck`,
-  `openCodeMutableConfigCheck`, and `nix flake check` successfully. Regression
-  coverage includes real RTK subprocesses, the pinned public API type check,
-  root/child isolation and in-flight socket cleanup with a mocked TUI host.
-- In a fresh Herdr pane using the patched current binary with `--standalone`,
-  no plugin-failure indicator appeared. `/plugins` showed VimCode and
-  `local.herdr-agent-state` active; `/vim` and `hello`, Escape, `dd` worked.
-  Herdr received the root session and working-to-done transitions
-  (`state_change_seq` 1592 to 1596), with full lifecycle-hook authority and
-  screen detection skipped.
-- Two real, read-only model shell turns (`git status --short` and `git status`)
-  succeeded. Stored tool input retained the original pre-hook command, so these
-  runs prove successful tool execution, **not** the rewritten command actually
-  executed. RTK rewrite behavior remains directly proven by subprocess-backed
-  regression tests.
-- `/mcps` showed BrowserStack disabled without credentials. Statsig's remaining
-  “Sign in required” state is an authentication issue, not a plugin failure.
+It does not instantiate the TUI.
 
 Ordinary Git-backed flake evaluation requires the new implementation files to
 be Git-visible; intent-to-add (`git add -N`) is sufficient during review and
@@ -286,10 +266,6 @@ nix flake check --no-update-lock-file
 git diff --check
 ```
 
-These checks do not replace the default `/etc/profiles` OpenCode, which still
-runs 2.0.26, or change shared services. Linux builds and legacy `state/kv.json`
-migration remain outside this validation.
-
 ## Apply only the reconciler (explicit approval required)
 
 This changes live configuration without a system switch. Back up the files
@@ -300,7 +276,3 @@ reconciler=$(nix build --no-link --print-out-paths --impure --expr '(builtins.ge
 intent=$(nix build --no-link --print-out-paths --impure --expr '(builtins.getFlake (toString ./.)).darwinConfigurations.macos.config.home-manager.users.mitramejia.private.openCodeMutableConfigCheck.intentFile')
 "$reconciler/bin/opencode-reconcile-mutable-config" "${XDG_CONFIG_HOME:-$HOME/.config}/opencode" "$intent"
 ```
-
-This does not install the patched executable or deploy plugin sources. Those
-are separate deployment steps; a full system switch is not required for a
-backed-up, explicitly approved live plugin copy.

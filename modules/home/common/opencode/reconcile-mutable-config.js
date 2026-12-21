@@ -113,7 +113,10 @@ for (const entry of intent) {
   const replacements = entry.replacePluginPrefixes ?? [];
   const replacementFor = (plugin) => {
     const name = nameOf(plugin)?.replace(/^-/, "");
-    return name === undefined ? undefined : replacements.find(({prefix}) => name.startsWith(prefix));
+    if (name === undefined) return undefined;
+    // A prefix matches the whole entry or continues at a version ("@"), git ref
+    // ("#") or path ("/") boundary, so sibling names are left alone.
+    return replacements.find(({prefix}) => name === prefix || (name.startsWith(prefix) && "@#/".includes(name[prefix.length])));
   };
   const present = new Set();
   const retained = [];
@@ -127,7 +130,7 @@ for (const entry of intent) {
     const name = nameOf(migrated);
     if (removed.has(name?.replace(/^-/, ""))) continue;
     if (name !== undefined) {
-      // Collapse superseded VimCode pins only, not arbitrary user entries.
+      // Collapse superseded Vim plugin entries only, not arbitrary user entries.
       if (replacement !== undefined && present.has(name.replace(/^-/, ""))) continue;
       present.add(name.replace(/^-/, ""));
     }
