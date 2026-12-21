@@ -1,4 +1,4 @@
-{...}: let
+{config, ...}: let
   inherit (import ../../../variables.nix) keyboardLayout;
 in {
   wayland.windowManager.hyprland.settings = {
@@ -64,6 +64,16 @@ in {
           vibrancy = 0.1696;
           ignore_opacity = true;
           new_optimizations = true;
+        };
+        # Focus cue: an accent-tinted glow on the focused window only.
+        # color_inactive must stay set: unset, it falls back to color and every
+        # window glows alike.
+        glow = {
+          enabled = true;
+          range = 10;
+          render_power = 3;
+          color = "rgba(${config.lib.stylix.colors.base0E}40)";
+          color_inactive = "rgba(00000000)";
         };
         shadow = {
           enabled = true;
