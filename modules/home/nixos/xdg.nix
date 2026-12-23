@@ -28,8 +28,9 @@
     "application/xhtml+xml"
     "text/html"
   ];
-  otherBrowserDesktopFiles = [
+  otherBrowserDesktopFiles = builtins.filter (file: file != browserDesktopFile) [
     "chromium-browser.desktop"
+    "ardia.desktop"
     "zen-beta.desktop"
   ];
 

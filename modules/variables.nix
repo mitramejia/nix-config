@@ -36,11 +36,10 @@
 
   # Program Options
   # Set default applications for the system.
-  browser = "ardia"; # Default web browser command (Hyprland keybind)
+  browser = "zen-beta"; # Default web browser command (Hyprland keybind)
   # Default web browser identifiers: Linux MIME handler and macOS LaunchServices bundle.
-  # The bundle ID is inferred from the ardia cask's zap paths; verify with PlistBuddy after install.
-  browserDesktopFile = "ardia.desktop";
-  browserBundleId = "com.ardia.browser";
+  browserDesktopFile = "zen-beta.desktop";
+  browserBundleId = "app.zen-browser.zen";
   terminal = "ghostty"; # Default terminal emulator
   keyboardLayout = "us"; # Keyboard layout configuration
 

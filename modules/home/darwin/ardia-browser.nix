@@ -9,7 +9,8 @@
   duti = "${pkgs.duti}/bin/duti";
   handlers = ["http" "https" "public.html" "public.xhtml"];
 in {
-  home.activation.ardiaDefaultBrowser = lib.hm.dag.entryAfter ["writeBoundary"] ''
+  # Only claim the handlers while Ardia is the configured default browser.
+  home.activation.ardiaDefaultBrowser = lib.mkIf (browserBundleId == "com.ardia.browser") (lib.hm.dag.entryAfter ["writeBoundary"] ''
     if [ -n "''${DRY_RUN:-}" ]; then
       echo "Would set Ardia (${browserBundleId}) as the HTTP/HTTPS/HTML/XHTML handler."
     elif [ ! -d ${lib.escapeShellArg app} ]; then
@@ -22,5 +23,5 @@ in {
         ${lib.concatMapStringsSep "\n        " (h: "run ${duti} -s ${lib.escapeShellArg browserBundleId} ${lib.escapeShellArg h} all || echo ${lib.escapeShellArg "Ardia: could not set ${h}; confirm in System Settings > Desktop & Dock."} >&2") handlers}
       fi
     fi
-  '';
+  '');
 }

@@ -47,7 +47,10 @@ in {
         layout = "dwindle";
         gaps_in = 6;
         gaps_out = 10;
-        border_size = 0;
+        # Focus cue: a plain accent border on the focused window only.
+        border_size = 2;
+        "col.active_border" = "rgb(${config.lib.stylix.colors.base0E})";
+        "col.inactive_border" = "rgba(00000000)";
         resize_on_border = true;
       };
 
@@ -64,23 +67,6 @@ in {
           vibrancy = 0.1696;
           ignore_opacity = true;
           new_optimizations = true;
-        };
-        # Focus cue: an accent-tinted glow on the focused window only.
-        # color_inactive must stay set: unset, it falls back to color and every
-        # window glows alike.
-        glow = {
-          enabled = true;
-          range = 10;
-          render_power = 3;
-          color = "rgba(${config.lib.stylix.colors.base0E}40)";
-          color_inactive = "rgba(00000000)";
-        };
-        shadow = {
-          enabled = true;
-          range = 14;
-          render_power = 3;
-          color = "rgba(1a1a1a8c)";
-          color_inactive = "rgba(1a1a1a40)";
         };
       };
 
