@@ -121,6 +121,9 @@ test("the prompt cut matches the fixture the benchmark runner is held to", () =>
   expect([cut.head, cut.tail, cut.separator]).toEqual([routerConfig.maxStateHead, routerConfig.maxStateTail, routerConfig.stateSeparator])
   expect(cut.input.length).toBe(2500)
   expect(cutState(cut.input)).toBe(cut.expected)
+  // Emoji straddle both cut points; counting code points keeps each whole, so no lone surrogate is sent.
+  expect(cutState(cut.astralInput)).toBe(cut.astralExpected)
+  expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(cutState(cut.astralInput))).toBe(false)
 })
 
 test("a prompt of 1000 characters or fewer reaches the classifier unchanged", async () => {

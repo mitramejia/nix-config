@@ -12,10 +12,14 @@ const { classifier, maxOptions, maxStateHead, maxStateTail, stateSeparator, maxD
 // What the classifier reads of a prompt: all of it up to maxStateHead + maxStateTail characters, otherwise
 // its start and its end around stateSeparator, so a question after a long paste is kept (config.ts).
 // benchmark_runner.py's cut_state is the same function; state-cut.fixture.json keeps the two equal.
-export const cutState = (state: string): string =>
-  state.length <= maxStateHead + maxStateTail
+// Counted in code points, as the benchmark runner (Python) counts them, so an emoji is never split into a
+// lone surrogate and both sides cut any prompt identically.
+export const cutState = (state: string): string => {
+  const points = Array.from(state)
+  return points.length <= maxStateHead + maxStateTail
     ? state
-    : state.slice(0, maxStateHead) + stateSeparator + state.slice(state.length - maxStateTail)
+    : points.slice(0, maxStateHead).join("") + stateSeparator + points.slice(points.length - maxStateTail).join("")
+}
 
 // The classifier requires a bearer key, so loopback alone cannot authorize a
 // request. The key is never logged or reported in an error; only its source is.

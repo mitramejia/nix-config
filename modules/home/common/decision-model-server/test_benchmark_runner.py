@@ -260,6 +260,7 @@ class D3Contract(unittest.TestCase):
         )
         self.assertEqual(len(fixture["input"]), 2500)
         self.assertEqual(bench.cut_state(fixture["input"]), fixture["expected"])
+        self.assertEqual(bench.cut_state(fixture["astralInput"]), fixture["astralExpected"])
 
     def test_wrong_model_or_garbage_is_no_answer(self):
         url, _ = self.serve({"model": "other", "answers": {"route": {"type": "choice", "choice": "o1"}}})
