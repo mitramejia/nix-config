@@ -6,7 +6,16 @@ import { ClassifierInvalidAnswer, ClassifierUnavailable } from "./ClassifierErro
 
 // Loopback D3 protocol: one choice question per request, answered with a choice ID o1–o8.
 // Conservative bounds leave room for the classifier's question template.
-const { classifier, maxOptions, maxState, maxDescription, maxResponse, apiKeyFile, apiKeyEnv } = routerConfig
+const { classifier, maxOptions, maxStateHead, maxStateTail, stateSeparator, maxDescription, maxResponse, apiKeyFile, apiKeyEnv } =
+  routerConfig
+
+// What the classifier reads of a prompt: all of it up to maxStateHead + maxStateTail characters, otherwise
+// its start and its end around stateSeparator, so a question after a long paste is kept (config.ts).
+// benchmark_runner.py's cut_state is the same function; state-cut.fixture.json keeps the two equal.
+export const cutState = (state: string): string =>
+  state.length <= maxStateHead + maxStateTail
+    ? state
+    : state.slice(0, maxStateHead) + stateSeparator + state.slice(state.length - maxStateTail)
 
 // The classifier requires a bearer key, so loopback alone cannot authorize a
 // request. The key is never logged or reported in an error; only its source is.
@@ -60,7 +69,7 @@ const decodeAnswer = Schema.decodeUnknownOption(Schema.fromJsonString(Answer))
 const encodeQuestion = (state: string, instructions: string, criteria: readonly string[]) =>
   JSON.stringify({
     model: classifier,
-    state: state.slice(0, maxState),
+    state: cutState(state),
     questions: {
       route: {
         type: "choice",

@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
+import fs from "node:fs"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
 import { Array as Arr, Effect } from "effect"
 import { routerConfig } from "../config"
 import { candidates, type Candidate, type CatalogModel } from "../domain"
 import * as Classifier from "./Classifier"
+import { cutState } from "./D3"
 import { ClassifierInvalidAnswer, ClassifierTimeout, ClassifierUnavailable } from "./ClassifierError"
 
 // `route` carries whatever else the answer object holds: the per-option percentages and the confidence a
@@ -106,25 +108,45 @@ test("the classifier is asked about the task, never about the models", async () 
     o2: "A diagnosis, an explanation, or an answer to a question",
     o3: "A document written for people to read, such as a README, guide or announcement",
   })
-  expect(requests.every((request) => request.state.length <= 2000 && request.questions.route.type === "choice")).toBe(true)
+  expect(requests.every((request) => request.state.length <= 1000 + routerConfig.stateSeparator.length && request.questions.route.type === "choice")).toBe(true)
 })
 
-// The cap is measured, not arbitrary (config.ts, MIT-178), so it is pinned here as a number.
-test("a prompt over 2000 characters reaches the classifier as its first 2000", async () => {
-  expect(routerConfig.maxState).toBe(2000)
-  const prompt = Array.from({ length: 2500 }, (_, index) => String.fromCharCode(97 + (index % 26))).join("")
-  answer(difficulty("o2"))
-  await Effect.runPromise(choose(pool, undefined, {}, prompt))
-  expect(requests.length).toBe(2)
-  expect(requests.map((request) => request.state)).toEqual([prompt.slice(0, 2000), prompt.slice(0, 2000)])
+const cut: { head: number; tail: number; separator: string; input: string; expected: string } =
+  JSON.parse(fs.readFileSync(new URL("./state-cut.fixture.json", import.meta.url), "utf8"))
+
+// The cut is measured, not arbitrary (config.ts, MIT-178, MIT-212), so it is pinned here as numbers. The
+// fixture is shared with test_benchmark_runner.py, so the benchmark runner's cut cannot drift from this one.
+test("the prompt cut matches the fixture the benchmark runner is held to", () => {
+  expect([routerConfig.maxStateHead, routerConfig.maxStateTail, routerConfig.stateSeparator]).toEqual([600, 400, "\n…\n"])
+  expect([cut.head, cut.tail, cut.separator]).toEqual([routerConfig.maxStateHead, routerConfig.maxStateTail, routerConfig.stateSeparator])
+  expect(cut.input.length).toBe(2500)
+  expect(cutState(cut.input)).toBe(cut.expected)
 })
 
-test("a prompt under 2000 characters reaches the classifier unchanged", async () => {
-  const prompt = "q".repeat(1998) + "?"
+test("a prompt of 1000 characters or fewer reaches the classifier unchanged", async () => {
+  const prompt = "q".repeat(999) + "?"
   answer(difficulty("o2"))
   await Effect.runPromise(choose(pool, undefined, {}, prompt))
   expect(requests.length).toBe(2)
   expect(requests.map((request) => request.state)).toEqual([prompt, prompt])
+})
+
+test("a prompt of 1001 characters reaches the classifier as its first 600, a separator and its last 400", async () => {
+  const prompt = Array.from({ length: 1001 }, (_, index) => String.fromCharCode(97 + (index % 26))).join("")
+  const sent = prompt.slice(0, 600) + "\n…\n" + prompt.slice(601)
+  answer(difficulty("o2"))
+  await Effect.runPromise(choose(pool, undefined, {}, prompt))
+  expect(requests.length).toBe(2)
+  expect(requests.map((request) => request.state)).toEqual([sent, sent])
+})
+
+test("a long prompt keeps the question asked after its paste", async () => {
+  const ask = "So why does the worker keep retrying after the queue drains?"
+  const prompt = "2026-12-24T03:00:00Z worker WARN queue depth=7 retry=1\n".repeat(80) + ask
+  answer(difficulty("o2"))
+  await Effect.runPromise(choose(pool, undefined, {}, prompt))
+  expect(requests.length).toBe(2)
+  expect(requests.every((request) => request.state.endsWith(ask) && request.state.startsWith(prompt.slice(0, 600)))).toBe(true)
 })
 
 test.each([

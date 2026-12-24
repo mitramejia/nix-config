@@ -33,11 +33,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, Sequence
 
-# Mirrors services/Classifier.ts and config.ts in the model router, so a benchmark
-# run sends a classifier what the router would send it: the first MAX_STATE characters
-# of the prompt (2000 fits the 5 s budget on CPU, MIT-178). test_benchmark_runner.py
-# reads config.ts and fails if these limits drift from the router's.
-MAX_STATE = 2000
+# Mirrors services/D3.ts and config.ts in the model router, so a benchmark run sends a
+# classifier what the router would send it: a prompt up to MAX_STATE_HEAD + MAX_STATE_TAIL
+# characters whole, a longer one as its first MAX_STATE_HEAD, STATE_SEPARATOR and its last
+# MAX_STATE_TAIL (cut_state; the numbers are in config.ts, MIT-178, MIT-212).
+# test_benchmark_runner.py reads config.ts and the router's state-cut.fixture.json and fails
+# if this cut drifts from the router's.
+MAX_STATE_HEAD = 600
+MAX_STATE_TAIL = 400
+STATE_SEPARATOR = "\n…\n"
+MAX_STATE = MAX_STATE_HEAD + MAX_STATE_TAIL
 MAX_DESCRIPTION = 300
 MAX_OPTIONS = 8
 # The longest prompt the labelled set keeps (build_sample.py, label_prompts.py). It is
@@ -214,6 +219,14 @@ def parse_d3_answer(raw: bytes, model: str, keys: Sequence[str], elapsed_ms: flo
     return Answer(keys.index(route["choice"]), None if confidence is None else float(confidence), elapsed_ms)
 
 
+
+def cut_state(prompt: str) -> str:
+    """What the router's classifier reads of a prompt (cutState in services/D3.ts)."""
+    if len(prompt) <= MAX_STATE:
+        return prompt
+    return prompt[:MAX_STATE_HEAD] + STATE_SEPARATOR + prompt[len(prompt) - MAX_STATE_TAIL:]
+
+
 class D3Classifier:
     """The decision server's contract, as services/D3.ts speaks it."""
 
@@ -228,7 +241,7 @@ class D3Classifier:
         keys = [f"o{index}" for index in range(1, len(descriptions) + 1)]
         body = json.dumps({
             "model": self.model,
-            "state": prompt[:MAX_STATE],
+            "state": cut_state(prompt),
             "questions": {"route": {
                 "type": "choice",
                 "instructions": question.instructions,

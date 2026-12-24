@@ -56,8 +56,8 @@ python3 build_sample.py --prompts prompts.clean.jsonl --out sample.jsonl \
 ```
 
 It drops prompts that cannot be labelled on their own: anything over 4,000
-characters (twice the router's cap, so the runner can measure what cutting a
-long prompt to its first 2,000 costs), a shell escape or slash command, a message that is
+characters (well past the 1,000 the router sends whole, so the runner can
+measure what cutting a long prompt to its first 600 and last 400 costs), a shell escape or slash command, a message that is
 mostly a redaction placeholder, a whole-message continuation ("okay continue",
 "do it for me") and anything under 12 characters for a `first` prompt or 60 for
 a `later` one. The `first` floor is low on purpose: some of the hardest tasks are
@@ -159,8 +159,10 @@ once more with the options shuffled.
 - `ordinal: true` means options run weakest to strongest and values are distinct;
   this enables within-one accuracy and the under-routing penalty.
 - Options: 2 to 8 and descriptions up to 300 characters, the router's bounds.
-  The runner sends only the first 2000 characters of a prompt, as the router
-  does (`maxState` in `config.ts`; a test fails if the two drift).
+  A prompt over 1000 characters is sent as its first 600, `\n…\n` and its
+  last 400, as the router does (`maxStateHead`, `maxStateTail` and
+  `stateSeparator` in `config.ts`; tests fail if the two cuts drift). What that
+  cut costs in accuracy is what this set is for (MIT-177, MIT-178).
 
 `router-questions.json` is the router's two questions, copied from `Classifier.ts`
 (`difficultyQuestion` and `deliverableQuestion`). The wording was measured by the

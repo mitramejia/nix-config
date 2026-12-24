@@ -84,12 +84,13 @@
     zen-browser-config = home.private.zenBrowserCheck;
     decision-model-server-unit = let
       pkgs = validationPkgs.${host.system};
-      # The router's config.ts comes along so a test can check the runner's mirrored limits against it.
+      # The router's config.ts and prompt-cut fixture come along so tests can check the runner's mirrored cut against them.
       source = nixpkgs.lib.fileset.toSource {
         root = ../modules/home/common;
         fileset = nixpkgs.lib.fileset.unions [
           ../modules/home/common/decision-model-server
           ../modules/home/common/opencode/model-router/config.ts
+          ../modules/home/common/opencode/model-router/services/state-cut.fixture.json
         ];
       };
     in

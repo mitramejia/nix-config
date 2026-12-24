@@ -208,7 +208,7 @@ class D3Contract(unittest.TestCase):
         self.assertEqual(seen["auth"], "Bearer k")
         body = seen["body"]
         self.assertEqual(body["model"], "vllm-sr/d3-lite")
-        self.assertEqual(body["state"], prompt[:2000], "the router's cap: the first 2000 characters")
+        self.assertEqual(body["state"], prompt[:600] + "\n…\n" + prompt[-400:], "the router's cut: first 600, last 400")
         self.assertEqual(sorted(body["questions"]["route"]["criteria"]), ["o1", "o2", "o3"])
         self.assertEqual(answer.index, 1)
         self.assertEqual(answer.confidence, 0.25)
@@ -216,7 +216,7 @@ class D3Contract(unittest.TestCase):
     def test_a_prompt_under_the_cap_is_sent_unchanged(self):
         url, seen = self.serve({"model": "m", "answers": {"route": {"type": "choice", "choice": "o1"}}})
         question = bench.load_questions(QUESTIONS)[0]
-        prompt = "q" * 1998 + "?"
+        prompt = "q" * 999 + "?"
         bench.D3Classifier(url, model="m", api_key="k").ask(prompt, question, question.descriptions)
         self.assertEqual(seen["body"]["state"], prompt)
 
@@ -229,9 +229,37 @@ class D3Contract(unittest.TestCase):
             self.assertIsNotNone(match, f"config.ts has no {name}")
             return int(match.group(1))
 
-        self.assertEqual(bench.MAX_STATE, router("maxState"))
+        self.assertEqual((bench.MAX_STATE_HEAD, bench.MAX_STATE_TAIL), (600, 400))
+        self.assertEqual(bench.MAX_STATE_HEAD, router("maxStateHead"))
+        self.assertEqual(bench.MAX_STATE_TAIL, router("maxStateTail"))
+        separator = re.search(r'^\s*stateSeparator: "((?:[^"\\]|\\.)*)",', config, re.MULTILINE)
+        self.assertIsNotNone(separator, "config.ts has no stateSeparator")
+        self.assertEqual(bench.STATE_SEPARATOR, json.loads(f'"{separator.group(1)}"'))
         self.assertEqual(bench.MAX_DESCRIPTION, router("maxDescription"))
         self.assertEqual(bench.MAX_OPTIONS, router("maxOptions"))
+
+    def test_a_prompt_one_over_the_cut_keeps_its_first_600_and_last_400(self):
+        url, seen = self.serve({"model": "m", "answers": {"route": {"type": "choice", "choice": "o1"}}})
+        question = bench.load_questions(QUESTIONS)[0]
+        prompt = "".join(chr(97 + index % 26) for index in range(1001))
+        bench.D3Classifier(url, model="m", api_key="k").ask(prompt, question, question.descriptions)
+        self.assertEqual(seen["body"]["state"], prompt[:600] + "\n…\n" + prompt[601:])
+
+    def test_a_long_prompt_keeps_the_question_after_its_paste(self):
+        ask = "So why does the worker keep retrying after the queue drains?"
+        prompt = "2026-12-24T03:00:00Z worker WARN queue depth=7 retry=1\n" * 80 + ask
+        self.assertTrue(bench.cut_state(prompt).endswith(ask))
+
+    def test_the_cut_matches_the_router_fixture(self):
+        # The router's Classifier.test.ts asserts the same fixture against cutState in D3.ts.
+        fixture = json.loads((Path(__file__).parent.parent / "opencode" / "model-router" / "services"
+                              / "state-cut.fixture.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            (fixture["head"], fixture["tail"], fixture["separator"]),
+            (bench.MAX_STATE_HEAD, bench.MAX_STATE_TAIL, bench.STATE_SEPARATOR),
+        )
+        self.assertEqual(len(fixture["input"]), 2500)
+        self.assertEqual(bench.cut_state(fixture["input"]), fixture["expected"])
 
     def test_wrong_model_or_garbage_is_no_answer(self):
         url, _ = self.serve({"model": "other", "answers": {"route": {"type": "choice", "choice": "o1"}}})

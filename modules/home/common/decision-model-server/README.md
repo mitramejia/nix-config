@@ -146,12 +146,18 @@ seeing any guess, then score a classifier against those labels. See
 `labelling-rubric.md` for what each label means. Prompts and labels stay under
 `~/.local/share/model-router/`, never in this repository.
 
-The runner sends a classifier the first 2,000 characters of each prompt, as the
-router does: at 4,000, d3-lite's p95 decision on CPU was 8.9 s against the
-router's 5 s budget, and at 2,000 it was 3.9 s (MIT-178). The labelled set keeps
-prompts up to 4,000 characters, so a run can measure what that cut costs. It
-can drop a question written after a long paste; whether the router should keep
-the start or the start plus the end is still open (MIT-177, MIT-178).
+The runner cuts each prompt as the router does (`cut_state`, mirroring
+`cutState` in the router's `services/D3.ts`): up to 1,000 characters it is sent
+whole, and a longer one as its first 600 characters, `\n…\n` and its last 400.
+Latency follows tokens, not characters: 2,000 characters of dense log text took
+d3-lite 3.1 s for one question, past the router's 5 s budget for its two, and
+on three paste-then-ask prompts 600 plus 400 got all three right in 2.4 s where
+the first 2,000 got one in 6.4 s (MIT-212). A 1,000-character cap had a p95 of
+1.9 s on d3-lite and 2.6 s on d3.1-nano over real first prompts (MIT-178). The
+labelled set keeps prompts up to 4,000 characters, so a run can measure what the
+cut costs in accuracy, which is still unmeasured (MIT-177, MIT-178). Tests check
+the runner's numbers against `config.ts` and its output against the router's
+`state-cut.fixture.json`.
 
 ## Client contract
 

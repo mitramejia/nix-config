@@ -655,7 +655,7 @@ class Sampler(unittest.TestCase):
         self.assertTrue(set(reasons) <= set(build_sample.REASONS) | {None})
 
     def test_a_prompt_the_router_cuts_is_still_sampled(self):
-        # The router sends only the first MAX_STATE characters; the set keeps longer prompts so a
+        # The router cuts prompts over MAX_STATE characters; the set keeps longer prompts so a
         # run can measure what that cut costs.
         row = {"position": "first", "project": "/home/USER/one"}
         self.assertIsNone(build_sample.rejection({**row, "text": "x" * (bench.MAX_STATE + 500)}))

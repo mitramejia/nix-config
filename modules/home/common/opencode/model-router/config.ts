@@ -31,9 +31,17 @@ export const routerConfig = {
   maxPinnedSessions: 256,
   classifier: typeof classifierName === "string" ? classifierName : "",
   maxOptions: 8,
-  // The first 2000 characters of the prompt fit the 5 s budget on CPU: d3-lite's p95 decision was
-  // 8.9 s at 4000 and 3.9 s at 2000 (MIT-178). benchmark_runner.py mirrors it; a test keeps them equal.
-  maxState: 2000,
+  // A prompt over maxStateHead + maxStateTail characters reaches the classifier as its first
+  // maxStateHead, then stateSeparator, then its last maxStateTail (cutState in services/D3.ts), so a
+  // question asked after a pasted log or spec survives. Latency follows tokens, not characters: the
+  // first 2000 characters of dense log text took d3-lite 3.1 s for one question (~6.4 s for the
+  // router's two, past the 5 s budget) against 1.2 s for prose. On 3 paste-then-ask prompts the first
+  // 2000 got 1/3 right in 6.4 s, the first 1000 1/3 in 2.4 s, and 600 + 400 3/3 in 2.4 s (MIT-212).
+  // At 1000 characters, p95 over real first prompts was 1.9 s on d3-lite and 2.6 s on d3.1-nano
+  // (MIT-178). benchmark_runner.py mirrors the cut; its tests and Classifier.test.ts share a fixture.
+  maxStateHead: 600,
+  maxStateTail: 400,
+  stateSeparator: "\n…\n",
   maxDescription: 300,
   maxResponse: 1024 * 1024,
 } as const
@@ -42,9 +50,9 @@ export const routerConfig = {
 function validateConfig(config: typeof routerConfig): void {
   if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535 ||
       !Number.isInteger(config.maxOptions) || config.maxOptions < 2 || config.maxOptions > 8 ||
-      [config.budgetMs, config.maxPinnedSessions, config.maxState, config.maxDescription, config.maxResponse]
+      [config.budgetMs, config.maxPinnedSessions, config.maxStateHead, config.maxStateTail, config.maxDescription, config.maxResponse]
         .some((value) => !Number.isSafeInteger(value) || value < 1) ||
-      !config.classifier || !path.isAbsolute(config.apiKeyFile) || !path.isAbsolute(config.restrictionsFile) || !config.apiKeyEnv ||
+      !config.stateSeparator || !config.classifier || !path.isAbsolute(config.apiKeyFile) || !path.isAbsolute(config.restrictionsFile) || !config.apiKeyEnv ||
       !path.isAbsolute(config.decisionLog.file) || !path.isAbsolute(config.decisionLog.saltFile) ||
       !config.decisionLog.fileEnv || !config.decisionLog.textEnv) {
     throw new Error("Invalid model router configuration")

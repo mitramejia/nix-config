@@ -321,17 +321,23 @@ decide. A family the alias has no candidate for resolves to the nearest
 available band, escalating on a tie. Prompt text goes only to the loopback
 classifier.
 
-**The prompt cap.** The classifier gets the first 2,000 characters of the prompt
-(`maxState` in `config.ts`); shorter prompts reach it unchanged. At 4,000 it
-missed the 5-second budget on CPU: over 60 first prompts, d3-lite's p95 decision
-was 8.9 s at 4,000 characters (14 of 60 over 5 s) and 3.9 s at 2,000 (none
-over), and d3.1-nano's 10.5 s and 4.6 s (MIT-178). A missed budget means the
-session waits 5 s and then falls back to the backing model. The open risk:
-keeping the start can drop a question written after a long paste. Whether to
-keep the start or the start plus the end, and what the cap costs in accuracy,
-are measured with the blind labelled set (MIT-177, MIT-178); its benchmark
-runner sends the same first 2,000 characters, and a test fails if its limits
-drift from `config.ts`.
+**The prompt cut.** A prompt of up to 1,000 characters reaches the classifier
+unchanged. A longer one reaches it as its first 600 characters, a `\n…\n`
+separator and its last 400 (`maxStateHead`, `maxStateTail` and `stateSeparator`
+in `config.ts`, applied by `cutState` in `services/D3.ts`), so a question asked
+after a pasted log or spec is kept. Latency follows tokens, not characters: the
+first 2,000 characters of dense log text took d3-lite 3.1 s for one question,
+about 6.4 s for the router's two, against 1.2 s for prose, and a missed 5-second
+budget means the session waits 5 s and then falls back to the backing model. On
+three synthetic paste-then-ask prompts (expected hard, document and ordinary),
+the first 2,000 characters got 1 of 3 right in 6.4 s, the first 1,000 1 of 3 in
+2.4 s, and 600 plus 400 all 3 in 2.4 s (MIT-212). Over 60 real first prompts, a
+1,000-character cap gave a p95 decision of 1.9 s on d3-lite and 2.6 s on
+d3.1-nano (MIT-178). Three prompts show the cut can keep the ask, not what any
+cut costs in accuracy; that is still to be measured on the blind labelled set
+(MIT-177, MIT-178). Its benchmark runner sends the same cut, and both test
+suites assert one shared fixture (`services/state-cut.fixture.json`) so the two
+cannot drift.
 
 **What the classifier reports back.** A choice answer may also carry
 `probabilities`, one share per option it was asked with, and `confidence`, the
