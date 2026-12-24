@@ -16,11 +16,11 @@ model. The only
 implementation today is the D3 adapter in `d3_adapter.py`; the neutral command
 is not a general model selector. The classifier name is one setting,
 `modules/home/common/opencode/model-router/classifier.json`. Nix reads it to
-select the reviewed snapshot pinned in `snapshot.nix` (`vllm-sr/d3-lite` at
-`6c01fba14e74f63b70e1ef442b0b6d1b934339d5`, the default) or in
-`snapshot-d31-nano.nix` (`vllm-sr/d3.1-nano` at
-`b7b1be1c6856c965d8ace1efee278669ac815599`, selectable by changing the setting
-to `vllm-sr/d3.1-nano`; it becomes the default only after its measurement passes),
+select the reviewed snapshot pinned in `snapshot-d31-nano.nix` (`vllm-sr/d3.1-nano` at
+`b7b1be1c6856c965d8ace1efee278669ac815599`, the default since MIT-182) or in
+`snapshot.nix` (`vllm-sr/d3-lite` at
+`6c01fba14e74f63b70e1ef442b0b6d1b934339d5`, selectable by changing the setting
+to `vllm-sr/d3-lite`),
 and passes it to
 the launcher as `--model`. The adapter refuses a snapshot whose manifest or
 sources do not match that name's pin. Provision the matching snapshot and an
@@ -165,6 +165,6 @@ For choice requests, clients can send JSON to `POST /v1/systemone` on loopback
 with `model`, `state`, and a `questions.route` choice question containing
 option criteria. A successful response identifies the model and includes
 `answers.route` with `type: "choice"` and an offered option key. The model
-identity is the `--model` name (`vllm-sr/d3-lite` by default, from
-`classifier.json`; `vllm-sr/d3.1-nano` when that setting names it). This describes the supported integration subset,
+identity is the `--model` name (`vllm-sr/d3.1-nano` by default, from
+`classifier.json`; `vllm-sr/d3-lite` when that setting names it). This describes the supported integration subset,
 not all of the upstream D3 API; the launcher does not select arbitrary models.

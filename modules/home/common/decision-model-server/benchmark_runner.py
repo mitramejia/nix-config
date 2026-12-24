@@ -48,7 +48,7 @@ MAX_OPTIONS = 8
 # The longest prompt the labelled set keeps (build_sample.py, label_prompts.py). It is
 # above MAX_STATE on purpose, so a run can measure what cutting long prompts costs.
 MAX_PROMPT = 4000
-DEFAULT_MODEL = "vllm-sr/d3-lite"
+DEFAULT_MODEL = "vllm-sr/d3.1-nano"
 
 DIFFICULTY = ("routine", "ordinary", "hard")
 POSITIONS = ("first", "later")

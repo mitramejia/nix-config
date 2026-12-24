@@ -37,8 +37,9 @@ Dependencies point one way: domain → services → adapters → plugin.
   including where the classifier's bearer key is read from at runtime; no
   credentials belong there.
 - `classifier.json` is the one setting for the classifier's name (`classifier`).
-  The default is `vllm-sr/d3-lite`; `vllm-sr/d3.1-nano` is selectable here and
-  becomes the default only after its measurement passes (MIT-182, MIT-178).
+  The default is `vllm-sr/d3.1-nano` (MIT-182): on a provisional, model-labelled
+  run it beat d3-lite on every difficulty measure (MIT-178). `vllm-sr/d3-lite`
+  stays selectable here as the way back.
   `config.ts` and `acceptance.mjs` read it here, and the classifier service reads
   it through its Nix module, which also selects the matching reviewed snapshot.
   A reply naming any other model is rejected and the session falls back to Sonnet,
@@ -176,7 +177,7 @@ public, and the prompts, labels and logs stay on the machine that made them.
   "schema": 1,
   "at": "2026-12-24T09:15:02.441Z",
   "sessionID": "ses_...",
-  "classifier": { "name": "vllm-sr/d3-lite" },
+  "classifier": { "name": "vllm-sr/d3.1-nano" },
   "prompt": { "fingerprint": "sha256:5f2c…", "length": 412 },
   "questions": [
     { "question": "difficulty", "index": 0, "percentages": [0.82, 0.12, 0.06], "confidence": 0.82, "ms": 820 },

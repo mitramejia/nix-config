@@ -12,8 +12,8 @@ let
   inherit (pkgs) lib;
   # The one classifier-name setting, shared with the router's config.ts and acceptance.mjs.
   classifier = (builtins.fromJSON (builtins.readFile ../opencode/model-router/classifier.json)).classifier;
-  # Reviewed snapshots, each pinned by revision and content hash. d3-lite is the
-  # default (classifier.json); d3.1-nano is selectable and not yet the default.
+  # Reviewed snapshots, each pinned by revision and content hash. d3.1-nano is the
+  # default (classifier.json, MIT-182); d3-lite stays selectable as the way back.
   snapshots = {
     "vllm-sr/d3-lite" = import ./snapshot.nix {inherit pkgs;};
     "vllm-sr/d3.1-nano" = import ./snapshot-d31-nano.nix {inherit pkgs;};
