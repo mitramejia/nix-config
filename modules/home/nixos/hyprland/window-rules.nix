@@ -27,7 +27,7 @@ in {
       float = true;
       class = "^(.*jetbrains.*)$";
     } {focus_on_activate = true;})
-    (rule {class = "^([Tt]hunar|org.gnome.Nautilus|[Pp]cmanfm-qt)$";} {tag = "+file-manager";})
+    (rule {class = "^(org.gnome.Nautilus|[Pp]cmanfm-qt)$";} {tag = "+file-manager";})
     (rule {class = classMatch appClasses.terminal;} {tag = "+terminal";})
     (rule {class = "^(Brave-browser(-beta|-dev|-unstable)?)$";} {tag = "+browser";})
     (rule {class = classMatch appClasses.browser;} {tag = "+browser";})

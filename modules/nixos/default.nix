@@ -20,7 +20,6 @@ in {
     ./boot.nix
     ./timezone.nix
     ./starship.nix
-    ./thunar.nix
     ./steam.nix
     ./greetd.nix
     ./yubikey.nix
