@@ -112,11 +112,13 @@ const parseChoice = (text: string, optionCount: number): Effect.Effect<Reply, Cl
       if (index < 0 || index >= optionCount) return invalid(`choice ${route.choice} is not one of ${optionCount} options`)
       const { confidence } = route
       if (confidence !== undefined && !share(confidence)) return invalid(`confidence ${confidence} is outside 0–1`)
-      if (route.probabilities === undefined) return Effect.succeed<Reply>({ index, confidence })
+      // An unreported confidence stays absent rather than present as undefined.
+      const reported = confidence === undefined ? {} : { confidence }
+      if (route.probabilities === undefined) return Effect.succeed<Reply>({ index, ...reported })
       const percentages = scored(route.probabilities, optionCount)
       return percentages === undefined
         ? invalid(`probabilities do not score the ${optionCount} options asked, each within 0–1`)
-        : Effect.succeed<Reply>({ index, percentages, confidence })
+        : Effect.succeed<Reply>({ index, percentages, ...reported })
     },
   })
 

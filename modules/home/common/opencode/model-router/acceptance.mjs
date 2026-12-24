@@ -60,7 +60,14 @@ const classifier = http.createServer((req, res) => {
     // model this case wants. The band also fixes the effort, so there is no second question to answer.
     const chosen = criteria.find(([, description]) =>
       description.startsWith({ haiku: "Routine:", sonnet: "Ordinary:", opus: "Hard:" }[target])) ?? criteria[0]
-    res.end(JSON.stringify({ model: classifierMode === "invalid" ? "wrong" : classifierName, answers: { route: { type: "choice", choice: chosen[0] } } }))
+    // Like real d3, the answer also scores every option asked (keyed o1…oN, summing to 1, the chosen one
+    // highest) and carries a confidence in 0–1; routing must follow the choice regardless.
+    const others = criteria.length - 1
+    const probabilities = Object.fromEntries(criteria.map(([id]) => [id, id === chosen[0] ? 0.9 : 0.1 / others]))
+    res.end(JSON.stringify({
+      model: classifierMode === "invalid" ? "wrong" : classifierName,
+      answers: { route: { type: "choice", choice: chosen[0], probabilities, confidence: 0.8109 } },
+    }))
   })
 })
 // Stands in for the Claude Agent SDK: Model Router's provider, served over the Anthropic Messages protocol. It records

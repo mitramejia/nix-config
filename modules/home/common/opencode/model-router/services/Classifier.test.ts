@@ -178,8 +178,8 @@ test("the percentages and the confidence are read for every question asked, opti
     model: "claude-fable-5-2[1m]",
     effort: "medium",
     readings: [
-      { question: "difficulty", percentages: [0.1, 0.7, 0.2], confidence: 0.55 },
-      { question: "deliverable", percentages: [0.2, 0.1, 0.7], confidence: 0.9 },
+      { question: "difficulty", index: 1, percentages: [0.1, 0.7, 0.2], confidence: 0.55 },
+      { question: "deliverable", index: 2, percentages: [0.2, 0.1, 0.7], confidence: 0.9 },
     ],
   })
 })
@@ -192,21 +192,37 @@ test("a barely confident answer still routes to its top option: nothing acts on 
     model: "opus",
     effort: "high",
     readings: [
-      { question: "difficulty", percentages: [0.33, 0.33, 0.34], confidence: 0.01 },
-      { question: "deliverable", confidence: 0 },
+      { question: "difficulty", index: 2, percentages: [0.33, 0.33, 0.34], confidence: 0.01 },
+      { question: "deliverable", index: 0, confidence: 0 },
     ],
   })
 })
 
 test("a classifier that reports neither percentages nor confidence still routes", async () => {
   answer(difficulty("o3"))
-  expect(await Effect.runPromise(classify(pool))).toEqual({
+  const choice = await Effect.runPromise(classify(pool))
+  expect(choice).toEqual({
     model: "opus",
     effort: "high",
-    readings: [{ question: "difficulty" }, { question: "deliverable" }],
+    readings: [{ question: "difficulty", index: 2 }, { question: "deliverable", index: 0 }],
   })
+  // Unreported numbers are absent keys, not keys holding undefined, which toEqual would not tell apart.
+  expect(choice.readings?.map((reading) => Object.keys(reading))).toEqual([["question", "index"], ["question", "index"]])
+  expect(choice.readings?.some((reading) => "confidence" in reading || "percentages" in reading)).toBe(false)
   // Nothing was asked at all, so there is nothing to report.
   expect(await Effect.runPromise(classify(inventory("sonnet"), "high"))).toEqual({ model: "sonnet", effort: "high" })
+})
+
+test("percentages are read by option ID, whatever order the reply lists them in", async () => {
+  answer((request) => asks(request, "How difficult")
+    ? { choice: "o3", route: { probabilities: { o3: 0.7, o1: 0.1, o2: 0.2 }, confidence: 0.6 } }
+    : { choice: "o1", route: { probabilities: { o2: 0.15, o3: 0.05, o1: 0.8 } } })
+  const { readings } = await Effect.runPromise(classify(pool))
+  expect(readings).toEqual([
+    { question: "difficulty", index: 2, percentages: [0.1, 0.2, 0.7], confidence: 0.6 },
+    { question: "deliverable", index: 0, percentages: [0.8, 0.15, 0.05] },
+  ])
+  expect("confidence" in readings![1]).toBe(false)
 })
 
 test("percentages or a confidence outside 0–1, or over other options, are rejected like any other bad reply", async () => {
@@ -249,4 +265,28 @@ test("the budget bounds the whole decision", async () => {
 test("a failed deliverable question keeps the difficulty band's model", async () => {
   answer((request) => (asks(request, "How difficult") ? { choice: "o3" } : { status: 500 }))
   expect(await Effect.runPromise(choose(pool))).toEqual({ model: "opus", effort: "high" })
+})
+
+test("a failed deliverable question reports the difficulty reading alone", async () => {
+  answer((request) => (asks(request, "How difficult")
+    ? { choice: "o3", route: { probabilities: { o1: 0.1, o2: 0.2, o3: 0.7 }, confidence: 0.5 } }
+    : { status: 500 }))
+  expect(await Effect.runPromise(classify(pool))).toEqual({
+    model: "opus",
+    effort: "high",
+    readings: [{ question: "difficulty", index: 2, percentages: [0.1, 0.2, 0.7], confidence: 0.5 }],
+  })
+  expect(requests.length).toBe(2)
+})
+
+test("when the prose model is the difficulty band's model, only the difficulty question is asked and read", async () => {
+  answer(() => ({ choice: "o2", route: { probabilities: { o1: 0.25, o2: 0.6, o3: 0.15 }, confidence: 0.4 } }))
+  expect(await Effect.runPromise(classify(inventory("claude-fable-5-2[1m]")))).toEqual({
+    model: "claude-fable-5-2[1m]",
+    effort: "medium",
+    readings: [{ question: "difficulty", index: 1, percentages: [0.25, 0.6, 0.15], confidence: 0.4 }],
+  })
+  expect(requests.map((request) => request.questions.route.instructions)).toEqual([
+    "How difficult is this task for an experienced software engineer?",
+  ])
 })

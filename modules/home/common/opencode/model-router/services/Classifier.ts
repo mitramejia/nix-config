@@ -4,10 +4,12 @@ import { decision, familyCandidate, providerCatalogs, type Candidate, type Provi
 import { ClassifierTimeout, type ClassifierError } from "./ClassifierError"
 import * as D3 from "./D3"
 
-// What the classifier reported for one question it was asked, named by `question`: the share it gave each
-// option, in the order the options were asked, and its confidence. Kept so the decision log can record what
-// the classifier saw; routing follows the top answer alone, and nothing here changes the chosen model.
-export type Reading = Readonly<{ question: string; percentages?: readonly number[]; confidence?: number }>
+// What the classifier reported for one question it was asked, named by `question`: the zero-based `index`
+// of the option it answered, the share it gave each option, in the order the options were asked, and its
+// confidence. Kept so the decision log can record what the classifier saw; routing follows the top answer
+// alone, and nothing here changes the chosen model. A share or confidence the classifier did not report is
+// absent, not undefined.
+export type Reading = Readonly<{ question: string; index: number; percentages?: readonly number[]; confidence?: number }>
 
 // `readings` holds one entry per question asked, in order, and is absent when no question was asked at all.
 export type Choice = Readonly<{ model: string; effort?: string; readings?: readonly Reading[] }>
@@ -77,7 +79,12 @@ export const make = ({ port, budgetMs }: Options): Interface => {
       askBefore(deadline, state, instructions, options.map((option) => option.description)),
       ({ index, percentages, confidence }) => ({
         value: options[index].value,
-        reading: { question: id, percentages, confidence },
+        reading: {
+          question: id,
+          index,
+          ...(percentages !== undefined && { percentages }),
+          ...(confidence !== undefined && { confidence }),
+        },
       }),
     )
 

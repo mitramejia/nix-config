@@ -90,9 +90,10 @@ test("a classifier error falls back to the backing model, keeping a supported ex
 })
 
 test("an answer from another classifier falls back to the model backing the alias, Sonnet when it does", async () => {
-  // What a renamed or swapped classifier produces: its reply names a model the router did not ask, so the
-  // answer is rejected whatever percentages or confidence it carries, and the session starts on the backing
-  // model. Sonnet backs the Claude alias whenever it is available.
+  // The classifier service is stubbed to fail with the invalid answer a renamed or swapped classifier earns;
+  // this proves the router turns that error into a fallback onto the alias's backing model, Sonnet here.
+  // That such a reply is rejected whatever percentages or confidence it carries is covered in
+  // Classifier.test.ts, not here.
   const cause = new ClassifierInvalidAnswer({ message: "unexpected classifier vllm-sr/other" })
   const decision = await run(failing(cause), (router) =>
     router.route(input({ models: tiered, backing: { "claude-agent": "sonnet" } })))

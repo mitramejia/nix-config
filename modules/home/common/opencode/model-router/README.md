@@ -197,8 +197,9 @@ goes only to the loopback classifier.
 `probabilities`, one share per option it was asked with, and `confidence`, the
 classifier's own certainty. Both are kept: `Classifier.choose` returns a
 `readings` entry per question asked, naming the question (`difficulty`,
-`deliverable`) with the percentages in the order the options were asked and the
-confidence, for a decision log to record. Nothing acts on them — routing
+`deliverable`) with the zero-based `index` of the option answered, the
+percentages in the order the options were asked, and the confidence, for a
+decision log to record; a number the classifier did not report is absent. Nothing acts on them — routing
 follows the top answer alone, and a confidence cutoff waits on a measurement of
 whether confidence tracks accuracy. A reply that omits either field is still a
 usable answer, since a classifier need not report them; a reply that carries a
