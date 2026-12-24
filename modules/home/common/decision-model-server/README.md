@@ -146,6 +146,13 @@ seeing any guess, then score a classifier against those labels. See
 `labelling-rubric.md` for what each label means. Prompts and labels stay under
 `~/.local/share/model-router/`, never in this repository.
 
+The runner sends a classifier the first 2,000 characters of each prompt, as the
+router does: at 4,000, d3-lite's p95 decision on CPU was 8.9 s against the
+router's 5 s budget, and at 2,000 it was 3.9 s (MIT-178). The labelled set keeps
+prompts up to 4,000 characters, so a run can measure what that cut costs. It
+can drop a question written after a long paste; whether the router should keep
+the start or the start plus the end is still open (MIT-177, MIT-178).
+
 ## Client contract
 
 For choice requests, clients can send JSON to `POST /v1/systemone` on loopback

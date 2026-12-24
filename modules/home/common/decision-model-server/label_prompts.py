@@ -129,8 +129,8 @@ def load_sample(path: Path) -> list[SampleRecord]:
             raise LabellingError(f"{where}: self_labelled must be true or false")
         if row["position"] not in bench.POSITIONS:
             raise LabellingError(f"{where}: position must be first or later")
-        if len(row["prompt"]) > bench.MAX_STATE:
-            raise LabellingError(f"{where}: prompt is longer than the router's {bench.MAX_STATE} characters")
+        if len(row["prompt"]) > bench.MAX_PROMPT:
+            raise LabellingError(f"{where}: prompt is longer than the labelled set's {bench.MAX_PROMPT} characters")
         if "difficulty" in row and row["difficulty"] not in bench.DIFFICULTY:
             raise LabellingError(f"{where}: difficulty must be one of {', '.join(bench.DIFFICULTY)}")
         if "deliverable" in row and not isinstance(row["deliverable"], bool):

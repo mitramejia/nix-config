@@ -162,7 +162,7 @@ def rejection(row: dict) -> str | None:
     """The one reason this prompt is unlabellable, or None to keep it."""
     text = row["text"].strip()
     reasons = set()
-    if len(text) > bench.MAX_STATE:
+    if len(text) > bench.MAX_PROMPT:
         reasons.add("too-long")
     if len(text) < MIN_CHARS[row["position"]]:
         reasons.add("too-short")

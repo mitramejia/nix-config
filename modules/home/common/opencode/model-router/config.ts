@@ -31,7 +31,9 @@ export const routerConfig = {
   maxPinnedSessions: 256,
   classifier: typeof classifierName === "string" ? classifierName : "",
   maxOptions: 8,
-  maxState: 4000,
+  // The first 2000 characters of the prompt fit the 5 s budget on CPU: d3-lite's p95 decision was
+  // 8.9 s at 4000 and 3.9 s at 2000 (MIT-178). benchmark_runner.py mirrors it; a test keeps them equal.
+  maxState: 2000,
   maxDescription: 300,
   maxResponse: 1024 * 1024,
 } as const

@@ -318,8 +318,20 @@ questions reach 9–10/10 and the derived effort 7/10, so the option wording in
 when no prose candidate is available or it is already the band's choice, and
 both are skipped when one candidate and a settled effort leave nothing to
 decide. A family the alias has no candidate for resolves to the nearest
-available band, escalating on a tie. Prompt text (capped at 4,000 characters)
-goes only to the loopback classifier.
+available band, escalating on a tie. Prompt text goes only to the loopback
+classifier.
+
+**The prompt cap.** The classifier gets the first 2,000 characters of the prompt
+(`maxState` in `config.ts`); shorter prompts reach it unchanged. At 4,000 it
+missed the 5-second budget on CPU: over 60 first prompts, d3-lite's p95 decision
+was 8.9 s at 4,000 characters (14 of 60 over 5 s) and 3.9 s at 2,000 (none
+over), and d3.1-nano's 10.5 s and 4.6 s (MIT-178). A missed budget means the
+session waits 5 s and then falls back to the backing model. The open risk:
+keeping the start can drop a question written after a long paste. Whether to
+keep the start or the start plus the end, and what the cap costs in accuracy,
+are measured with the blind labelled set (MIT-177, MIT-178); its benchmark
+runner sends the same first 2,000 characters, and a test fails if its limits
+drift from `config.ts`.
 
 **What the classifier reports back.** A choice answer may also carry
 `probabilities`, one share per option it was asked with, and `confidence`, the

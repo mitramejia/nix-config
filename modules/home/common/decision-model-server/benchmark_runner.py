@@ -34,10 +34,15 @@ from pathlib import Path
 from typing import Protocol, Sequence
 
 # Mirrors services/Classifier.ts and config.ts in the model router, so a benchmark
-# run sends a classifier what the router would send it.
-MAX_STATE = 4000
+# run sends a classifier what the router would send it: the first MAX_STATE characters
+# of the prompt (2000 fits the 5 s budget on CPU, MIT-178). test_benchmark_runner.py
+# reads config.ts and fails if these limits drift from the router's.
+MAX_STATE = 2000
 MAX_DESCRIPTION = 300
 MAX_OPTIONS = 8
+# The longest prompt the labelled set keeps (build_sample.py, label_prompts.py). It is
+# above MAX_STATE on purpose, so a run can measure what cutting long prompts costs.
+MAX_PROMPT = 4000
 DEFAULT_MODEL = "vllm-sr/d3-lite"
 
 DIFFICULTY = ("routine", "ordinary", "hard")

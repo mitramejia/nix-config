@@ -106,7 +106,25 @@ test("the classifier is asked about the task, never about the models", async () 
     o2: "A diagnosis, an explanation, or an answer to a question",
     o3: "A document written for people to read, such as a README, guide or announcement",
   })
-  expect(requests.every((request) => request.state.length <= 4000 && request.questions.route.type === "choice")).toBe(true)
+  expect(requests.every((request) => request.state.length <= 2000 && request.questions.route.type === "choice")).toBe(true)
+})
+
+// The cap is measured, not arbitrary (config.ts, MIT-178), so it is pinned here as a number.
+test("a prompt over 2000 characters reaches the classifier as its first 2000", async () => {
+  expect(routerConfig.maxState).toBe(2000)
+  const prompt = Array.from({ length: 2500 }, (_, index) => String.fromCharCode(97 + (index % 26))).join("")
+  answer(difficulty("o2"))
+  await Effect.runPromise(choose(pool, undefined, {}, prompt))
+  expect(requests.length).toBe(2)
+  expect(requests.map((request) => request.state)).toEqual([prompt.slice(0, 2000), prompt.slice(0, 2000)])
+})
+
+test("a prompt under 2000 characters reaches the classifier unchanged", async () => {
+  const prompt = "q".repeat(1998) + "?"
+  answer(difficulty("o2"))
+  await Effect.runPromise(choose(pool, undefined, {}, prompt))
+  expect(requests.length).toBe(2)
+  expect(requests.map((request) => request.state)).toEqual([prompt, prompt])
 })
 
 test.each([

@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import re
 import tempfile
 import threading
 import unittest
@@ -201,15 +202,36 @@ class D3Contract(unittest.TestCase):
         url, seen = self.serve(reply)
         classifier = bench.D3Classifier(url, model="vllm-sr/d3-lite", api_key="k")
         question = bench.load_questions(QUESTIONS)[0]
-        answer = classifier.ask("x" * 5000, question, question.descriptions)
+        prompt = "".join(chr(97 + index % 26) for index in range(2500))
+        answer = classifier.ask(prompt, question, question.descriptions)
         self.assertEqual(seen["path"], "/v1/systemone")
         self.assertEqual(seen["auth"], "Bearer k")
         body = seen["body"]
         self.assertEqual(body["model"], "vllm-sr/d3-lite")
-        self.assertEqual(len(body["state"]), bench.MAX_STATE)
+        self.assertEqual(body["state"], prompt[:2000], "the router's cap: the first 2000 characters")
         self.assertEqual(sorted(body["questions"]["route"]["criteria"]), ["o1", "o2", "o3"])
         self.assertEqual(answer.index, 1)
         self.assertEqual(answer.confidence, 0.25)
+
+    def test_a_prompt_under_the_cap_is_sent_unchanged(self):
+        url, seen = self.serve({"model": "m", "answers": {"route": {"type": "choice", "choice": "o1"}}})
+        question = bench.load_questions(QUESTIONS)[0]
+        prompt = "q" * 1998 + "?"
+        bench.D3Classifier(url, model="m", api_key="k").ask(prompt, question, question.descriptions)
+        self.assertEqual(seen["body"]["state"], prompt)
+
+    def test_limits_match_the_router_config(self):
+        # The flake check copies config.ts beside this directory for this test (flake/tooling.nix).
+        config = (Path(__file__).parent.parent / "opencode" / "model-router" / "config.ts").read_text(encoding="utf-8")
+
+        def router(name):
+            match = re.search(rf"^\s*{name}: (\d+),", config, re.MULTILINE)
+            self.assertIsNotNone(match, f"config.ts has no {name}")
+            return int(match.group(1))
+
+        self.assertEqual(bench.MAX_STATE, router("maxState"))
+        self.assertEqual(bench.MAX_DESCRIPTION, router("maxDescription"))
+        self.assertEqual(bench.MAX_OPTIONS, router("maxOptions"))
 
     def test_wrong_model_or_garbage_is_no_answer(self):
         url, _ = self.serve({"model": "other", "answers": {"route": {"type": "choice", "choice": "o1"}}})

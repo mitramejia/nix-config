@@ -84,9 +84,17 @@
     zen-browser-config = home.private.zenBrowserCheck;
     decision-model-server-unit = let
       pkgs = validationPkgs.${host.system};
+      # The router's config.ts comes along so a test can check the runner's mirrored limits against it.
+      source = nixpkgs.lib.fileset.toSource {
+        root = ../modules/home/common;
+        fileset = nixpkgs.lib.fileset.unions [
+          ../modules/home/common/decision-model-server
+          ../modules/home/common/opencode/model-router/config.ts
+        ];
+      };
     in
       pkgs.runCommand "decision-model-server-unit" {nativeBuildInputs = [pkgs.python3];} ''
-        cd ${../modules/home/common/decision-model-server}
+        cd ${source}/decision-model-server
         # Discover every test module, not only the launcher's: the benchmark runner and
         # labelling tool tests live here too and must gate the flake.
         python3 -B -m unittest discover -v -s . -p 'test_*.py'

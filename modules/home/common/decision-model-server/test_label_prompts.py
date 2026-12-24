@@ -343,7 +343,7 @@ class Commands(unittest.TestCase):
             ([{**plain, "difficulty": "routine"}], "carry both labels or neither"),
             ([{**plain, "difficulty": "trivial", "deliverable": False}], "difficulty must be one of"),
             ([{**plain, "deliverable": "yes", "difficulty": "routine"}], "deliverable must be true or false"),
-            ([{**plain, "prompt": "x" * (bench.MAX_STATE + 1)}], "longer than the router's"),
+            ([{**plain, "prompt": "x" * (bench.MAX_PROMPT + 1)}], "longer than the labelled set's"),
             ([plain, plain], "duplicate id"),
             ([{"id": "a", "prompt": "p", "position": "first"}], "a record needs the fields"),
             ([{**plain, "project": "/home/someone"}], "a record needs the fields"),
@@ -653,6 +653,14 @@ class Sampler(unittest.TestCase):
             {"continuation", "too-short", "passthrough", "redacted"},
         )
         self.assertTrue(set(reasons) <= set(build_sample.REASONS) | {None})
+
+    def test_a_prompt_the_router_cuts_is_still_sampled(self):
+        # The router sends only the first MAX_STATE characters; the set keeps longer prompts so a
+        # run can measure what that cut costs.
+        row = {"position": "first", "project": "/home/USER/one"}
+        self.assertIsNone(build_sample.rejection({**row, "text": "x" * (bench.MAX_STATE + 500)}))
+        self.assertIsNone(build_sample.rejection({**row, "text": "x" * bench.MAX_PROMPT}))
+        self.assertEqual(build_sample.rejection({**row, "text": "x" * (bench.MAX_PROMPT + 1)}), "too-long")
 
     def test_the_project_label_carries_no_path(self):
         self.assertEqual(build_sample.slug("/home/USER/nix-config"), "nix-config")
