@@ -58,6 +58,18 @@ const classify = (available: readonly Candidate[], explicitEffort?: string, opti
 const choose = (...args: Parameters<typeof classify>) =>
   Effect.map(classify(...args), ({ readings, ...choice }) => choice)
 
+// `ms` is measured around the request, not reported by the classifier, so it is asserted as a duration
+// and then set aside; the reply's own fields are compared exactly, absent keys included.
+const reported = (choice: Classifier.Choice) => {
+  for (const reading of choice.readings ?? []) {
+    expect(typeof reading.ms).toBe("number")
+    expect(reading.ms).toBeGreaterThanOrEqual(0)
+  }
+  return choice.readings
+    ? { ...choice, readings: choice.readings.map(({ ms, ...rest }) => rest) }
+    : choice
+}
+
 const failure = (available: readonly Candidate[], options: Partial<Classifier.Options> = {}) =>
   Effect.runPromise(Effect.flip(choose(available, undefined, options)))
 
@@ -174,7 +186,7 @@ test("the percentages and the confidence are read for every question asked, opti
   answer((request) => asks(request, "How difficult")
     ? { choice: "o2", route: { probabilities: { o1: 0.1, o2: 0.7, o3: 0.2 }, confidence: 0.55 } }
     : { choice: "o3", route: { probabilities: { o1: 0.2, o2: 0.1, o3: 0.7 }, confidence: 0.9 } })
-  expect(await Effect.runPromise(classify(pool))).toEqual({
+  expect(reported(await Effect.runPromise(classify(pool)))).toEqual({
     model: "claude-fable-5-2[1m]",
     effort: "medium",
     readings: [
@@ -188,7 +200,7 @@ test("a barely confident answer still routes to its top option: nothing acts on 
   answer((request) => (asks(request, "How difficult")
     ? { choice: "o3", route: { probabilities: { o1: 0.33, o2: 0.33, o3: 0.34 }, confidence: 0.01 } }
     : { choice: "o1", route: { confidence: 0 } }))
-  expect(await Effect.runPromise(classify(pool))).toEqual({
+  expect(reported(await Effect.runPromise(classify(pool)))).toEqual({
     model: "opus",
     effort: "high",
     readings: [
@@ -201,13 +213,14 @@ test("a barely confident answer still routes to its top option: nothing acts on 
 test("a classifier that reports neither percentages nor confidence still routes", async () => {
   answer(difficulty("o3"))
   const choice = await Effect.runPromise(classify(pool))
-  expect(choice).toEqual({
+  expect(reported(choice)).toEqual({
     model: "opus",
     effort: "high",
     readings: [{ question: "difficulty", index: 2 }, { question: "deliverable", index: 0 }],
   })
   // Unreported numbers are absent keys, not keys holding undefined, which toEqual would not tell apart.
-  expect(choice.readings?.map((reading) => Object.keys(reading))).toEqual([["question", "index"], ["question", "index"]])
+  // `ms` is measured here, not reported, so it is the one key a silent reply still carries.
+  expect(choice.readings?.map((reading) => Object.keys(reading))).toEqual([["question", "index", "ms"], ["question", "index", "ms"]])
   expect(choice.readings?.some((reading) => "confidence" in reading || "percentages" in reading)).toBe(false)
   // Nothing was asked at all, so there is nothing to report.
   expect(await Effect.runPromise(classify(inventory("sonnet"), "high"))).toEqual({ model: "sonnet", effort: "high" })
@@ -217,7 +230,7 @@ test("percentages are read by option ID, whatever order the reply lists them in"
   answer((request) => asks(request, "How difficult")
     ? { choice: "o3", route: { probabilities: { o3: 0.7, o1: 0.1, o2: 0.2 }, confidence: 0.6 } }
     : { choice: "o1", route: { probabilities: { o2: 0.15, o3: 0.05, o1: 0.8 } } })
-  const { readings } = await Effect.runPromise(classify(pool))
+  const { readings } = reported(await Effect.runPromise(classify(pool)))
   expect(readings).toEqual([
     { question: "difficulty", index: 2, percentages: [0.1, 0.2, 0.7], confidence: 0.6 },
     { question: "deliverable", index: 0, percentages: [0.8, 0.15, 0.05] },
@@ -271,7 +284,7 @@ test("a failed deliverable question reports the difficulty reading alone", async
   answer((request) => (asks(request, "How difficult")
     ? { choice: "o3", route: { probabilities: { o1: 0.1, o2: 0.2, o3: 0.7 }, confidence: 0.5 } }
     : { status: 500 }))
-  expect(await Effect.runPromise(classify(pool))).toEqual({
+  expect(reported(await Effect.runPromise(classify(pool)))).toEqual({
     model: "opus",
     effort: "high",
     readings: [{ question: "difficulty", index: 2, percentages: [0.1, 0.2, 0.7], confidence: 0.5 }],
@@ -281,7 +294,7 @@ test("a failed deliverable question reports the difficulty reading alone", async
 
 test("when the prose model is the difficulty band's model, only the difficulty question is asked and read", async () => {
   answer(() => ({ choice: "o2", route: { probabilities: { o1: 0.25, o2: 0.6, o3: 0.15 }, confidence: 0.4 } }))
-  expect(await Effect.runPromise(classify(inventory("claude-fable-5-2[1m]")))).toEqual({
+  expect(reported(await Effect.runPromise(classify(inventory("claude-fable-5-2[1m]"))))).toEqual({
     model: "claude-fable-5-2[1m]",
     effort: "medium",
     readings: [{ question: "difficulty", index: 1, percentages: [0.25, 0.6, 0.15], confidence: 0.4 }],

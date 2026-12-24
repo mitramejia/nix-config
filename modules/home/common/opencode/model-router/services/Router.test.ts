@@ -134,8 +134,8 @@ test("a routed session writes one decision log line naming the model, the effort
   const lines: string[] = []
   // Mirrors the real classifier: one reading per question asked, with whatever the reply carried.
   const readings = [
-    { question: "difficulty", index: 0, percentages: [0.82, 0.12, 0.06], confidence: 0.82 },
-    { question: "deliverable", index: 1 },
+    { question: "difficulty", index: 0, percentages: [0.82, 0.12, 0.06], confidence: 0.82, ms: 12 },
+    { question: "deliverable", index: 1, ms: 9 },
   ]
   const decision = await run(() => Effect.succeed({ model: "haiku", effort: "high", readings }), (router) =>
     router.route(input({ sessionID: "ses_one", text: "please do the thing" })), [], noRestriction, capturing(lines))

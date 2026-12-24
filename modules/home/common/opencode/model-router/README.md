@@ -178,7 +178,10 @@ public, and the prompts, labels and logs stay on the machine that made them.
   "sessionID": "ses_...",
   "classifier": { "name": "vllm-sr/d3-lite" },
   "prompt": { "fingerprint": "sha256:5f2c…", "length": 412 },
-  "questions": [{ "question": "difficulty", "ms": 820 }],
+  "questions": [
+    { "question": "difficulty", "index": 0, "percentages": [0.82, 0.12, 0.06], "confidence": 0.82, "ms": 820 },
+    { "question": "deliverable", "index": 1, "ms": 640 }
+  ],
   "why": "Routed",
   "chosen": { "providerID": "claude-agent", "id": "haiku", "variant": "low" },
   "ms": 1310
@@ -195,11 +198,15 @@ public, and the prompts, labels and logs stay on the machine that made them.
 - **`classifier` is an object** so a snapshot revision can join the name without
   a schema bump. The pinned name is the version, because it must change together
   with its reviewed snapshot (see `classifier.json` above).
-- **Per question, `ms` is always recorded; `percentages` and `confidence` are
-  optional** and absent while the decode keeps only the winning option. A decode
-  that reports them adds them to the observation `timed` pushes in
-  `Classifier.choose` and nothing else moves: both the entry type and every
-  reader already treat them as optional.
+- **`questions` is one entry per question asked**, in order: the
+  `Classifier.Reading` the reply produced (the question's name, the zero-based
+  `index` of the option answered, the share it gave each option in the order they
+  were asked, and its confidence) plus `ms`, measured around the request. A share
+  or confidence the classifier did not report is an **absent key**, not a null, so
+  a reader must treat it as absent rather than as a zero; a classifier that
+  reports neither still logs its line, and a decision that asked nothing logs an
+  empty list. Nothing branches on any of it: the route follows the top answer
+  alone, and the log is where a confidence cutoff would later be measured from.
 - **The prompt is a salted digest and a length, never the text.** The salt is 32
   random bytes in `fingerprint-salt` beside the log, 0600, minted once, and never
   in the repo; without it the log would be a dictionary anyone could confirm a

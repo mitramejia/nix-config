@@ -13,6 +13,7 @@ import { RouteDecision } from "./RouteDecision"
 export type QuestionObservation = Readonly<{
   question: string
   index?: number
+  ms?: number
   percentages?: readonly number[]
   confidence?: number
 }>

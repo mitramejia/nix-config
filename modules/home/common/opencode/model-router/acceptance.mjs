@@ -60,7 +60,14 @@ const classifier = http.createServer((req, res) => {
     // model this case wants. The band also fixes the effort, so there is no second question to answer.
     const chosen = criteria.find(([, description]) =>
       description.startsWith({ haiku: "Routine:", sonnet: "Ordinary:", opus: "Hard:" }[target])) ?? criteria[0]
-    res.end(JSON.stringify({ model: classifierMode === "invalid" ? "wrong" : classifierName, answers: { route: { type: "choice", choice: chosen[0] } } }))
+    // Like real d3, the answer also scores every option asked (keyed o1…oN, summing to 1, the chosen one
+    // highest) and carries a confidence in 0–1; routing must follow the choice regardless.
+    const others = criteria.length - 1
+    const probabilities = Object.fromEntries(criteria.map(([id]) => [id, id === chosen[0] ? 0.9 : 0.1 / others]))
+    res.end(JSON.stringify({
+      model: classifierMode === "invalid" ? "wrong" : classifierName,
+      answers: { route: { type: "choice", choice: chosen[0], probabilities, confidence: 0.8109 } },
+    }))
   })
 })
 // Stands in for the Claude Agent SDK: Model Router's provider, served over the Anthropic Messages protocol. It records
@@ -271,6 +278,32 @@ try {
       failures++
       console.error(`FAIL ${test.name}: ${error.message}`)
     }
+  }
+
+  // The installed router writes one decision log line per decided session, under the fixture's own
+  // XDG state. The stub answers with percentages and a confidence, so a real line must carry both.
+  try {
+    const log = path.join(root, "state", "model-router", "decisions.jsonl")
+    const entries = readFileSync(log, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line))
+    assert(entries.length >= 2, `expected a line for the routed and the fallback case, got ${entries.length}`)
+    const routed = entries.find(entry => entry.why === "Routed")
+    assert(routed, `no Routed entry in ${JSON.stringify(entries)}`)
+    assert.equal(routed.classifier.name, classifierName)
+    assert.deepEqual(routed.chosen, { providerID: "claude-agent", id: "haiku", variant: "low" })
+    assert.match(routed.prompt.fingerprint, /^sha256:[0-9a-f]{32}$/)
+    assert.equal(routed.prompt.text, undefined, "the prompt text must stay out of the log by default")
+    const difficulty = routed.questions.find(question => question.question === "difficulty")
+    assert(difficulty, `no difficulty reading in ${JSON.stringify(routed.questions)}`)
+    assert.equal(difficulty.confidence, 0.8109, "the reply's confidence must reach the log")
+    assert.equal(difficulty.percentages?.length, 3, `percentages missing: ${JSON.stringify(difficulty)}`)
+    assert.equal(Math.max(...difficulty.percentages), 0.9)
+    assert.equal(typeof difficulty.ms, "number")
+    assert.equal(difficulty.index, 0)
+    assert(entries.some(entry => entry.why === "Fallback"), "the invalid-answer case must log a fallback")
+    console.log("PASS decision log records the chosen model, the reply's percentages and its confidence")
+  } catch (error) {
+    failures++
+    console.error(`FAIL decision log: ${error.message}`)
   }
   classifierMode = "select"
   target = "haiku"

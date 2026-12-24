@@ -14,7 +14,7 @@ const prompt = "synthetic fixture prompt: add a flag to the parser"
 const observation = (overrides: Partial<DecisionLog.Observation> = {}): DecisionLog.Observation => ({
   sessionID: "ses_fixture",
   text: prompt,
-  questions: [{ question: "difficulty", index: 0 }],
+  questions: [{ question: "difficulty", index: 0, ms: 900 }],
   decision: RouteDecision.Routed({ ref: { providerID: "claude-agent", id: "haiku", variant: "low" } }),
   ms: 1200,
   ...overrides,
@@ -54,8 +54,8 @@ test("percentages and a confidence are carried through when the classifier repor
   const context = { at: "2026-12-24T00:00:00.000Z", classifier: "vllm-sr/d3-lite", salt: "salt-a", keepText: false }
   // The shape `Classifier.Reading` produces, one reading per question asked.
   const readings: DecisionLog.QuestionObservation[] = [
-    { question: "difficulty", index: 2, percentages: [0.1, 0.2, 0.7], confidence: 0.7 },
-    { question: "deliverable", index: 0 },
+    { question: "difficulty", index: 2, percentages: [0.1, 0.2, 0.7], confidence: 0.7, ms: 900 },
+    { question: "deliverable", index: 0, ms: 740 },
   ]
   const reported = DecisionLog.entryOf(observation({ questions: readings }), context)
   expect(reported.questions).toEqual(readings)

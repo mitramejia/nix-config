@@ -5,11 +5,17 @@ import { ClassifierTimeout, type ClassifierError } from "./ClassifierError"
 import * as D3 from "./D3"
 
 // What the classifier reported for one question it was asked, named by `question`: the zero-based `index`
-// of the option it answered, the share it gave each option, in the order the options were asked, and its
-// confidence. Kept so the decision log can record what the classifier saw; routing follows the top answer
-// alone, and nothing here changes the chosen model. A share or confidence the classifier did not report is
-// absent, not undefined.
-export type Reading = Readonly<{ question: string; index: number; percentages?: readonly number[]; confidence?: number }>
+// of the option it answered, the share it gave each option, in the order the options were asked, its
+// confidence, and `ms`, how long the question took end to end. Kept so the decision log can record what the
+// classifier saw; routing follows the top answer alone, and nothing here changes the chosen model. A share
+// or confidence the classifier did not report is absent, not undefined.
+export type Reading = Readonly<{
+  question: string
+  index: number
+  percentages?: readonly number[]
+  confidence?: number
+  ms?: number
+}>
 
 // `readings` holds one entry per question asked, in order, and is absent when no question was asked at all.
 export type Choice = Readonly<{ model: string; effort?: string; readings?: readonly Reading[] }>
@@ -69,24 +75,28 @@ export const make = ({ port, budgetMs }: Options): Interface => {
     )
   })
 
-  // The answer this question decides, and what the classifier reported while deciding it.
+  // The answer this question decides, and what the classifier reported while deciding it, including how
+  // long the question took. The clock is read around the request, so `ms` covers the whole round trip.
   const pick = <T>(
     state: string,
     { id, instructions, options }: Question<T>,
     deadline: number,
   ): Effect.Effect<Readonly<{ value: T; reading: Reading }>, ClassifierError> =>
-    Effect.map(
-      askBefore(deadline, state, instructions, options.map((option) => option.description)),
-      ({ index, percentages, confidence }) => ({
+    Effect.gen(function* () {
+      const started = yield* Clock.currentTimeMillis
+      const { index, percentages, confidence } =
+        yield* askBefore(deadline, state, instructions, options.map((option) => option.description))
+      return {
         value: options[index].value,
         reading: {
           question: id,
           index,
           ...(percentages !== undefined && { percentages }),
           ...(confidence !== undefined && { confidence }),
+          ms: (yield* Clock.currentTimeMillis) - started,
         },
-      }),
-    )
+      }
+    })
 
   const choose = Effect.fn("Classifier.choose")(function* (
     provider: ProviderID,
