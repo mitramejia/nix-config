@@ -102,6 +102,32 @@ then need `Authorization: Bearer <key>`; `/health` stays open for probes.
 `--allow-unauthenticated` serves openly for manual development only and logs
 that it did. Prompts sent to the server are plaintext on loopback.
 
+## Order check
+
+`--permutation-average` turns on the snapshot's built-in order check
+(`D3.from_pretrained(..., permutation_average=True)`, off by default upstream).
+Each choice question with two or more options is also scored with its options
+in reversed order, and the answer is the per-option mean of both readings.
+Both pinned runtimes, d3-lite and d3.1-nano, take this option. The launcher
+refuses to start with the flag if a snapshot's runtime lacks the option, or if
+the loaded model doesn't report it on. It never ignores the flag silently.
+`GET /health` reports `"permutation_average": true` or `false` so a client or
+the benchmark runner can tell which mode it is talking to.
+
+In Home Manager the switch is `private.decisionModelServer.orderCheck`, default
+`false`. When it is `true`, `service.nix` adds the flag to the start wrapper for
+both the NixOS service and the macOS agent.
+
+Measured on NixOS CPU, 60 prompts, on a loaded machine (MIT-178): the
+difficulty answer stayed the same after reordering for 0.850 of prompts on
+d3-lite and 0.833 on d3.1-nano. With the order check on, both reached 0.967.
+The cost is +45% median latency and roughly double the p95 on d3-lite, and +17%
+at the median with no measurable p95 change on d3.1-nano. Higher stability does
+not yet show higher accuracy. The option stays off until a measurement on the
+hand-labelled set (MIT-177) shows accuracy improves by more than the test's
+noise, and until the whole decision still fits the router's 5-second limit on
+both hosts (MIT-181).
+
 Offline tests: `python3 -m unittest discover -s modules/home/common/decision-model-server -v`.
 They mock device availability and failures; they do not prove GPU inference.
 

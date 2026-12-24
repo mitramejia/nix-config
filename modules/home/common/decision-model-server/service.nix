@@ -1,6 +1,8 @@
 {
   pkgs,
   keyFile,
+  # The order check (--permutation-average); see README.md.
+  orderCheck ? false,
 }:
 # Start wrapper shared by the systemd user service and the launchd agent. The
 # bearer key the adapter requires is minted here on first start, so it lives
@@ -35,6 +37,6 @@ in
       chmod 600 "$key"
 
       exec ${python}/bin/python ${./.}/launcher.py \
-        --snapshot ${snapshot} --model ${lib.escapeShellArg classifier} --api-key-file "$key" "$@"
+        --snapshot ${snapshot} --model ${lib.escapeShellArg classifier} --api-key-file "$key"${lib.optionalString orderCheck " --permutation-average"} "$@"
     '';
   }

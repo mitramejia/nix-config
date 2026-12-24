@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import importlib
+import inspect
 import json
 import os
 from pathlib import Path
@@ -89,11 +90,27 @@ def device_error(exc):
     )
 
 
-def load_model(server, snapshot, device, model_name):
+def check_order_check(server):
+    """Refuse --permutation-average when the snapshot's runtime cannot do it."""
+    # Both pinned runtimes take from_pretrained(permutation_average=...); a
+    # snapshot without it must not start as if the order check were on.
+    try:
+        parameters = inspect.signature(server.D3.from_pretrained).parameters
+    except (AttributeError, TypeError, ValueError):
+        parameters = {}
+    if "permutation_average" not in parameters:
+        raise ValueError("--permutation-average: this snapshot's runtime has no permutation_average option")
+
+
+def load_model(server, snapshot, device, model_name, permutation_average=False):
+    # Off passes nothing, so the default load is exactly upstream's.
+    extra = {"permutation_average": True} if permutation_average else {}
     model = server.D3.from_pretrained(
         str(snapshot), device=device, verify="full", local_files_only=True,
-        model_name=model_name,
+        model_name=model_name, **extra,
     )
+    if permutation_average and getattr(model, "permutation_average", None) is not True:
+        raise ValueError("--permutation-average: the loaded model did not turn the order check on")
     # Exercise real text inference on startup, including MPS operations, instead
     # of upstream's expensive CUDA-oriented warmup of many batch sizes/lengths.
     result = model.system_one(state="warm-up", questions={"route": {
@@ -105,6 +122,15 @@ def load_model(server, snapshot, device, model_name):
             answer.get("choice") not in ("small", "large")):
         raise ValueError("D3 warmup did not return an allowlisted route choice")
     return model
+
+
+def report_order_check(http, enabled):
+    """Add ``permutation_average`` to ``GET /health`` so clients can tell."""
+    # The pinned d3_server builds its health reply in Decider.health; extend it
+    # rather than fork the hash-pinned source.
+    decider = http.decider
+    health = decider.health
+    decider.health = lambda authentication: {**health(authentication), "permutation_average": enabled}
 
 
 def resolve_api_key(parser, args):
@@ -143,6 +169,10 @@ def main(argv=None):
     parser.add_argument("--port", type=int, default=config.DEFAULT_PORT)
     parser.add_argument("--api-key-file", help=f"file holding the bearer key; else {config.API_KEY_ENV}")
     parser.add_argument("--allow-unauthenticated", action="store_true", help="serve without a bearer key (development only)")
+    parser.add_argument(
+        "--permutation-average", action="store_true", default=config.DEFAULT_PERMUTATION_AVERAGE,
+        help="order check: also score each choice question with its options reversed and average both",
+    )
     args = parser.parse_args(argv)
     snapshot = Path(args.snapshot).expanduser().resolve(strict=True)
     if not snapshot.is_dir() or not (snapshot / "d3_server.py").is_file() or not (snapshot / "MODEL_MANIFEST.json").is_file():
@@ -157,18 +187,22 @@ def main(argv=None):
     sys.path.insert(0, str(snapshot))
     import torch
     server = importlib.import_module("d3_server")
+    order_check = args.permutation_average
+    if order_check:
+        check_order_check(server)
     device = select_device(torch, args.device, args.strict_gpu)
     print(f"D3: selected device {device}", file=sys.stderr, flush=True)
     try:
-        model = load_model(server, snapshot, device, args.model)
+        model = load_model(server, snapshot, device, args.model, permutation_average=order_check)
     except Exception as exc:
         if device == "cpu" or args.strict_gpu or not device_error(exc):
             raise
         print(f"D3: {device} failed ({type(exc).__name__}: {exc}); falling back to CPU", file=sys.stderr, flush=True)
-        model = load_model(server, snapshot, "cpu", args.model)
+        model = load_model(server, snapshot, "cpu", args.model, permutation_average=order_check)
         device = "cpu"
-    print(f"D3: serving on {device}", file=sys.stderr, flush=True)
+    print(f"D3: serving on {device}; order check {'on' if order_check else 'off'}", file=sys.stderr, flush=True)
     http = server.serve(model, "127.0.0.1", args.port, api_key=api_key)
+    report_order_check(http, order_check)
     print(f"D3: {args.model} listening on 127.0.0.1:{http.server_address[1]}", flush=True)
     try:
         http.serve_forever()

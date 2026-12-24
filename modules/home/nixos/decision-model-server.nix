@@ -10,6 +10,7 @@
   start = import ../common/decision-model-server/service.nix {
     pkgs = unstablePkgs;
     inherit keyFile;
+    inherit (config.private.decisionModelServer) orderCheck;
   };
 in {
   # OpenCode's model router classifies prompts here; without it Model Router

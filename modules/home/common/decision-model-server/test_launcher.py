@@ -56,9 +56,10 @@ class LauncherTests(unittest.TestCase):
         calls = []
         class HTTP:
             server_address = ("127.0.0.1", 8000)
+            decider = types.SimpleNamespace(health=lambda authentication: {})
             def serve_forever(self): pass
             def server_close(self): pass
-        def load(_server, _snapshot, device, _model):
+        def load(_server, _snapshot, device, _model, permutation_average=False):
             calls.append(device)
             if len(calls) <= len(failures):
                 raise failures[len(calls) - 1]
@@ -213,6 +214,89 @@ class ClassifierNameTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root, patch.dict("os.environ", {config.API_KEY_ENV: "test-key"}), \
              contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             launcher.main(["--snapshot", root])
+
+
+class OrderCheckTests(unittest.TestCase):
+    """--permutation-average turns on the snapshot's own order check; off by default."""
+
+    def start(self, args, from_pretrained=None):
+        model = unittest.mock.Mock(permutation_average=True)
+        model.system_one.return_value = {"model": MODEL, "answers": {"route": {"type": "choice", "choice": "small"}}}
+        if from_pretrained is None:
+            def from_pretrained(path, *, device=None, verify="fast", local_files_only=False,
+                                model_name=None, permutation_average=False):
+                model.permutation_average = permutation_average
+                return model
+        self.from_pretrained = unittest.mock.Mock(side_effect=from_pretrained)
+        # The real signature must stay visible to the support check.
+        self.from_pretrained.__signature__ = launcher.inspect.signature(from_pretrained)
+        health = lambda authentication: {"status": "ready", "model": MODEL, "authentication": authentication}
+        http = unittest.mock.Mock(server_address=("127.0.0.1", 8000), decider=types.SimpleNamespace(health=health))
+        self.server = types.SimpleNamespace(D3=types.SimpleNamespace(from_pretrained=self.from_pretrained),
+                                            serve=unittest.mock.Mock(return_value=http))
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "d3_server.py").touch()
+            Path(root, "MODEL_MANIFEST.json").touch()
+            with patch.dict("os.environ", {config.API_KEY_ENV: "test-key"}), \
+                 patch.object(launcher, "verify_snapshot"), \
+                 patch.dict("sys.modules", {"torch": torch()}), \
+                 patch.object(launcher.importlib, "import_module", return_value=self.server), \
+                 contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    launcher.main(["--snapshot", root, "--model", MODEL, *args])
+                finally:
+                    self.stderr = err.getvalue()
+        return http
+
+    def test_default_is_off_and_passes_nothing(self):
+        self.assertFalse(config.DEFAULT_PERMUTATION_AVERAGE)
+        http = self.start([])
+        self.assertNotIn("permutation_average", self.from_pretrained.call_args.kwargs)
+        self.assertEqual(http.decider.health(True)["permutation_average"], False)
+        self.assertIn("order check off", self.stderr)
+
+    def test_flag_is_parsed_and_passed_to_model_loading(self):
+        http = self.start(["--permutation-average"])
+        self.assertIs(self.from_pretrained.call_args.kwargs["permutation_average"], True)
+        self.assertEqual(http.decider.health(True), {
+            "status": "ready", "model": MODEL, "authentication": True, "permutation_average": True,
+        })
+        self.assertIn("order check on", self.stderr)
+
+    def test_flag_survives_cpu_fallback(self):
+        calls = []
+        def load(_server, _snapshot, device, _model, permutation_average=False):
+            calls.append((device, permutation_average))
+            if len(calls) == 1:
+                raise RuntimeError("CUDA error: out of memory")
+            return object()
+        with patch.object(launcher, "load_model", side_effect=load), \
+             patch.object(launcher, "check_order_check"):
+            self.start(["--permutation-average", "--device", "cuda"])
+        self.assertEqual(calls, [("cuda", True), ("cpu", True)])
+
+    def test_unsupported_snapshot_is_refused_before_loading(self):
+        def old(path, *, device=None, verify="fast", local_files_only=False, model_name=None):
+            raise AssertionError("must not load")
+        with self.assertRaisesRegex(ValueError, "no permutation_average option"):
+            self.start(["--permutation-average"], from_pretrained=old)
+        self.from_pretrained.assert_not_called()
+        self.server.serve.assert_not_called()
+        # Off, the same snapshot still starts.
+        model = unittest.mock.Mock()
+        model.system_one.return_value = {"model": MODEL, "answers": {"route": {"type": "choice", "choice": "large"}}}
+        self.start([], from_pretrained=lambda path, *, device=None, verify="fast", local_files_only=False,
+                   model_name=None: model)
+        self.server.serve.assert_called_once()
+
+    def test_model_that_ignores_the_option_is_refused(self):
+        model = unittest.mock.Mock(permutation_average=False)
+        def ignores(path, *, device=None, verify="fast", local_files_only=False, model_name=None,
+                    permutation_average=False):
+            return model
+        with self.assertRaisesRegex(ValueError, "did not turn the order check on"):
+            self.start(["--permutation-average"], from_pretrained=ignores)
+        self.server.serve.assert_not_called()
 
 
 if __name__ == "__main__":
