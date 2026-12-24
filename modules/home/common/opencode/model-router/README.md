@@ -193,6 +193,19 @@ decide. A family the alias has no candidate for resolves to the nearest
 available band, escalating on a tie. Prompt text (capped at 4,000 characters)
 goes only to the loopback classifier.
 
+**What the classifier reports back.** A choice answer may also carry
+`probabilities`, one share per option it was asked with, and `confidence`, the
+classifier's own certainty. Both are kept: `Classifier.choose` returns a
+`readings` entry per question asked, naming the question (`difficulty`,
+`deliverable`) with the percentages in the order the options were asked and the
+confidence, for a decision log to record. Nothing acts on them — routing
+follows the top answer alone, and a confidence cutoff waits on a measurement of
+whether confidence tracks accuracy. A reply that omits either field is still a
+usable answer, since a classifier need not report them; a reply that carries a
+confidence or a share outside 0–1, a non-number, or shares over anything but
+the options asked, is rejected as an invalid answer like any other bad reply,
+and the session falls back to the alias's backing model.
+
 Every classifier request carries `Authorization: Bearer <key>`, which the
 classifier requires: loopback alone does not authorize a request, since a web
 page in the owner's browser can reach the port too. The key comes from

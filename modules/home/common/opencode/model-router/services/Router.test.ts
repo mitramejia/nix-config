@@ -3,7 +3,7 @@ import { Effect, Layer, Logger, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { noRestriction, type CatalogModel, type Restriction } from "../domain"
 import * as Classifier from "./Classifier"
-import { ClassifierTimeout, type ClassifierError } from "./ClassifierError"
+import { ClassifierInvalidAnswer, ClassifierTimeout, type ClassifierError } from "./ClassifierError"
 import * as ProviderHealth from "./ProviderHealth"
 import { RouteDecision } from "./RouteDecision"
 import * as Router from "./Router"
@@ -87,6 +87,16 @@ test("a classifier error falls back to the backing model, keeping a supported ex
   expect(unsupported).toMatchObject({ _tag: "Fallback", ref: { providerID: "claude-agent", id: "opus" } })
   expect(await run(failing(timeout), (router) => router.route(input({ backing: { "claude-agent": "claude-opus-3" } }))))
     .toEqual(RouteDecision.Skipped({ reason: "NoFallbackModel" }))
+})
+
+test("an answer from another classifier falls back to the model backing the alias, Sonnet when it does", async () => {
+  // What a renamed or swapped classifier produces: its reply names a model the router did not ask, so the
+  // answer is rejected whatever percentages or confidence it carries, and the session starts on the backing
+  // model. Sonnet backs the Claude alias whenever it is available.
+  const cause = new ClassifierInvalidAnswer({ message: "unexpected classifier vllm-sr/other" })
+  const decision = await run(failing(cause), (router) =>
+    router.route(input({ models: tiered, backing: { "claude-agent": "sonnet" } })))
+  expect(decision).toEqual(RouteDecision.Fallback({ ref: { providerID: "claude-agent", id: "sonnet" }, cause }))
 })
 
 const unreachable: Choose = () => Effect.die("the classifier must not be asked")

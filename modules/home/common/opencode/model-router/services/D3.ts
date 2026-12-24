@@ -25,12 +25,35 @@ const key = Effect.try({
   catch: () => new ClassifierUnavailable({ message: `no classifier key in ${apiKeyEnv} or ${apiKeyFile}` }),
 })
 
+// A choice answer also carries one share per option and the classifier's own confidence, both finite
+// numbers. d3 computes them for every choice answer, but a reply that omits them is still a usable answer,
+// so they are optional; present but unusable is a bad reply and is rejected like any other.
 const Answer = Schema.Struct({
   model: Schema.String,
   answers: Schema.Struct({
-    route: Schema.Struct({ type: Schema.String, choice: Schema.String }),
+    route: Schema.Struct({
+      type: Schema.String,
+      choice: Schema.String,
+      probabilities: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
+      confidence: Schema.optionalKey(Schema.Finite),
+    }),
   }),
 })
+
+// The classifier's numbers for one question: the share it gave each option, in the order the options were
+// asked, and its confidence in the answer. Routing follows `index` alone; these are for the decision log.
+export type Reply = Readonly<{ index: number; percentages?: readonly number[]; confidence?: number }>
+
+const share = (value: number | undefined) => value !== undefined && value >= 0 && value <= 1
+
+// Shares are keyed by the option IDs the question was asked with, so a reply that scores other options, a
+// different number of them, or one outside 0–1, is as unusable as a choice outside the options.
+const scored = (probabilities: Readonly<Record<string, number>>, optionCount: number) => {
+  const percentages = Array.from({ length: optionCount }, (_, index) => probabilities[`o${index + 1}`])
+  return Object.keys(probabilities).length === optionCount && percentages.every(share)
+    ? (percentages as readonly number[])
+    : undefined
+}
 
 const decodeAnswer = Schema.decodeUnknownOption(Schema.fromJsonString(Answer))
 
@@ -78,20 +101,28 @@ const post = (port: number, body: string, bearer: string) =>
     request.end(body)
   })
 
-const parseChoice = (text: string, optionCount: number) =>
+const invalid = (message: string) => Effect.fail(new ClassifierInvalidAnswer({ message }))
+
+const parseChoice = (text: string, optionCount: number): Effect.Effect<Reply, ClassifierInvalidAnswer> =>
   Option.match(decodeAnswer(text), {
-    onNone: () => Effect.fail(new ClassifierInvalidAnswer({ message: "malformed classifier response" })),
+    onNone: () => invalid("malformed classifier response"),
     onSome: ({ model, answers: { route } }) => {
-      if (model !== classifier) return Effect.fail(new ClassifierInvalidAnswer({ message: `unexpected classifier ${model}` }))
+      if (model !== classifier) return invalid(`unexpected classifier ${model}`)
       const index = route.type === "choice" && /^o[1-8]$/.test(route.choice) ? Number(route.choice.slice(1)) - 1 : -1
-      return index >= 0 && index < optionCount
-        ? Effect.succeed(index)
-        : Effect.fail(new ClassifierInvalidAnswer({ message: `choice ${route.choice} is not one of ${optionCount} options` }))
+      if (index < 0 || index >= optionCount) return invalid(`choice ${route.choice} is not one of ${optionCount} options`)
+      const { confidence } = route
+      if (confidence !== undefined && !share(confidence)) return invalid(`confidence ${confidence} is outside 0–1`)
+      if (route.probabilities === undefined) return Effect.succeed<Reply>({ index, confidence })
+      const percentages = scored(route.probabilities, optionCount)
+      return percentages === undefined
+        ? invalid(`probabilities do not score the ${optionCount} options asked, each within 0–1`)
+        : Effect.succeed<Reply>({ index, percentages, confidence })
     },
   })
 
-// Index of the chosen criterion; the caller enforces the deadline by interrupting. The caller also owns the
-// instructions, because what the classifier is asked is what its accuracy depends on.
+// The chosen criterion and what the classifier reported about it; the caller enforces the deadline by
+// interrupting. The caller also owns the instructions, because what the classifier is asked is what its
+// accuracy depends on.
 export const ask = (port: number, state: string, instructions: string, criteria: readonly string[]) =>
   criteria.length < 2 || criteria.length > maxOptions
     ? Effect.die(new RangeError(`D3 questions need 2–${maxOptions} options, got ${criteria.length}`))
