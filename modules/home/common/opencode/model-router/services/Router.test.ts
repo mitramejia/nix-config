@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test"
-import { mkdtempSync } from "node:fs"
+import { afterAll, expect, test } from "bun:test"
+import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { Effect, Layer, Logger, Option } from "effect"
@@ -30,6 +30,7 @@ type Choose = Classifier.Interface["choose"]
 // Captures the lines the router would append, instead of writing to the operator's log. The salt still
 // comes from a real file, in a temporary directory of this test's own.
 const state = mkdtempSync(path.join(tmpdir(), "model-router-decisions-"))
+afterAll(() => rmSync(state, { recursive: true, force: true }))
 const resolve = () => ({ file: path.join(state, "decisions.jsonl"), saltFile: path.join(state, "salt"), keepText: false })
 const capturing = (lines: string[]) => DecisionLog.layer((_file, line) => { lines.push(line) }, resolve)
 

@@ -194,7 +194,11 @@ public, and the prompts, labels and logs stay on the machine that made them.
   classifier error tag, `NoCandidates`, the failure kind, or the skip reason.
   `Skipped` records a routing attempt that found no model to fall back to.
   Failovers are not logged: they are a later turn's event, not the session's
-  decision.
+  decision. The line is written when the decision is made, before it is
+  applied, so a model the user picks by hand while the router is still deciding
+  wins but the line still says `Routed`. That window is the classifier's
+  latency; the join sees such a session answered by a model other than
+  `chosen` with no switch away from it.
 - **`classifier` is an object** so a snapshot revision can join the name without
   a schema bump. The pinned name is the version, because it must change together
   with its reviewed snapshot (see `classifier.json` above).
@@ -210,7 +214,11 @@ public, and the prompts, labels and logs stay on the machine that made them.
 - **The prompt is a salted digest and a length, never the text.** The salt is 32
   random bytes in `fingerprint-salt` beside the log, 0600, minted once, and never
   in the repo; without it the log would be a dictionary anyone could confirm a
-  guess against. The same prompt keeps one fingerprint across restarts.
+  guess against. The same prompt keeps one fingerprint across restarts. A new
+  salt is written to a private temporary file and linked into place, so the file
+  only ever appears whole and two routers starting together agree on one; an
+  empty salt (left by an interrupted older router) is replaced rather than
+  disabling the log.
   `MODEL_ROUTER_LOG_PROMPTS=1` also stores the text. It is off by default and
   stays local.
 - **Writes are append-only and crash-safe.** The whole line is built before it is
@@ -221,19 +229,25 @@ public, and the prompts, labels and logs stay on the machine that made them.
   read-only state directory is logged as "decision log write failed" and the
   route is returned unchanged.
 - `MODEL_ROUTER_DECISION_LOG` moves the log (and its salt, as `<file>.salt`).
-  The tests set it so they never append to the operator's own log.
+  The test runners (`test.sh`'s `model-router-test` and the Nix plugin check)
+  set it, and `TMPDIR`, to a directory of the run's own, so no test file can
+  append to the operator's own log or leave temporary directories behind.
 
 ### How a session turned out
 
 `outcomes/outcome_join.py` joins the log to OpenCode's own database by session
-ID. It is **read-only**: by default the database is copied to a temporary
-directory and the copy opened, so the original is never opened for writing;
-`--no-copy` opens the original with SQLite's read-only URI mode instead.
+ID. It is **read-only**: the database is only ever opened with SQLite's
+read-only URI mode, and by default its rows are taken as one consistent
+snapshot with SQLite's online backup into a temporary file, which is removed
+on exit, failure or Ctrl-C. OpenCode is usually running and can checkpoint its
+write-ahead log at any moment, so the `-wal` and `-shm` files are never copied
+by hand. `--no-copy` queries the read-only handle directly instead. A database
+`--backward` cannot read (the original schema) is never copied.
 
 ```sh
-modules/home/common/opencode/model-router/outcomes/outcome_join.py              # join the log
-modules/home/common/opencode/model-router/outcomes/outcome_join.py --backward   # the one-off backward count
-python3 -m unittest discover -s modules/home/common/opencode/model-router/outcomes
+python3 modules/home/common/opencode/model-router/outcomes/outcome_join.py              # join the log
+python3 modules/home/common/opencode/model-router/outcomes/outcome_join.py --backward   # the one-off backward count
+python3 -m unittest discover -s modules/home/common/opencode/model-router/outcomes      # also a flake check
 ```
 
 Both OpenCode schemas are read: the current one (`session_v2`, `session_message`,
@@ -244,28 +258,35 @@ message stands in for the missing switch event.
 Signals, strongest to weakest: a switch away from the chosen model (with its
 direction on the Haiku → Sonnet → Opus ladder; Fable is prose, so a move to or
 from it is sideways), a tool failure rate at or above 20% over at least five
-calls, no code change, a repeated or restated user message, and a last user
-message that was never answered. **These mean something went wrong in the
+calls, a repeated or restated user message, a last user message that was never
+answered, and, last and dormant for now, no code change. **These mean something went wrong in the
 session, not that the model choice was wrong.** They find sessions worth
 labelling by hand; they do not label.
 
-One limitation is explicit in the output rather than hidden: the current schema
-leaves `summary_additions`, `summary_deletions` and `summary_files` unset and
-records no patch part, so a code change is read from a completed `edit`, `write`
-or `patch` call. A session that only used `shell` is reported as **undetermined**,
-not as "no code change" — on this machine every Claude-routed session edited
-through `shell`, and counting those as unchanged would raise the signal on all of
-them and mean nothing.
+**No code change is dormant for now.** The current schema records no patch
+part, and `summary_additions`, `summary_deletions` and `summary_files` are set
+on only 29 sessions here (all zero, none of them routed), so a code change is
+read from a completed `edit`, `write` or `patch` call — in the session or in any
+child session under it (`session_v2.parent_id`), since subagents edit in their
+own sessions. A session that only used `shell` or `execute` is reported as
+**undetermined**, not as "no code change": counting those as unchanged would
+raise the signal on nearly all of them and mean nothing. Even following child
+sessions, of the 101 routed sessions counted below 79 are undetermined, 11
+changed code and 11 did not (2026-12-24), so the signal is listed last and
+should not be read until edits stop going through the shell.
 
 ### Looking backward
 
 Asked once, before the log existed (MIT-179, MIT-170 open question 3). The
 router's pick is read from the switch only the router makes, `claude-agent/auto`
 to a concrete Claude Agent model; a later switch off that model is an override.
-On this machine, **100 sessions were routed to a Claude model and 18 of them
-were overridden** (18%): 12 moved up the ladder and 6 sideways, most often Haiku
-→ Sonnet (6) and Haiku → Opus 5 (5). Eighteen is enough to say overrides happen
-and usually move upward; it is too few to compare models or set a threshold on.
+Counted on 2026-12-24, **101 sessions on this machine were routed to a Claude
+model and 18 of them were overridden** (18%); the count grows with the
+database, so rerun `--backward` for today's. Twelve moved up the ladder and 6
+sideways. Haiku was moved off most often: to Sonnet 6 times and to Opus 6
+times (5 to `claude-opus-5`, 1 to `opus`). Eighteen is enough to say overrides
+happen and usually move upward; it is too few to compare models or set a
+threshold on.
 The older database uses the original schema, which records no switch events, so
 a router pick cannot be told from a manual one there and it is not counted.
 Logging forward is where this pays off.

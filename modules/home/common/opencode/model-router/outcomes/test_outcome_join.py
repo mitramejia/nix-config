@@ -8,8 +8,10 @@ import json
 import os
 import pathlib
 import sqlite3
+import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 import outcome_join
 
@@ -20,16 +22,17 @@ def _write_v2(path, sessions):
     connection.executescript(
         """
         create table session_v2 (id text primary key, cost real, summary_files integer,
-            summary_additions integer, summary_deletions integer, model text);
+            summary_additions integer, summary_deletions integer, model text, parent_id text);
         create table session_message (id text primary key, session_id text, type text, seq integer, data text);
         create table session_part (message_id text, session_id text, ordinal integer, type text, data text);
         """
     )
     for session in sessions:
         connection.execute(
-            "insert into session_v2 values (?,?,?,?,?,?)",
+            "insert into session_v2 values (?,?,?,?,?,?,?)",
             (session["id"], session.get("cost", 0.0), session.get("files", 0), session.get("additions", 0),
-             session.get("deletions", 0), json.dumps(session.get("model")) if session.get("model") else None),
+             session.get("deletions", 0), json.dumps(session.get("model")) if session.get("model") else None,
+             session.get("parent")),
         )
         for seq, message in enumerate(session.get("messages", [])):
             connection.execute(
@@ -287,6 +290,150 @@ class TestJoin(Fixture):
             with self.assertRaises(sqlite3.OperationalError):
                 db.connection.execute("delete from session_v2")
 
+    def test_the_live_handle_the_snapshot_is_taken_from_is_read_only(self):
+        before = os.stat(self.db_path).st_mtime_ns
+        with outcome_join.Database(self.db_path) as db:
+            with self.assertRaises(sqlite3.OperationalError):
+                db._source.execute("delete from session_v2")
+        self.assertEqual(os.stat(self.db_path).st_mtime_ns, before)
+
+
+class TestSnapshot(unittest.TestCase):
+    """The copy is one consistent SQLite backup, never a file-by-file copy of the db, -wal and -shm."""
+
+    def setUp(self):
+        self.directory = tempfile.mkdtemp(prefix="outcome-join-snapshot-")
+        self.addCleanup(shutil.rmtree, self.directory, True)
+        # Snapshots land here, so a test can see that none is left behind.
+        self.scratch = os.path.join(self.directory, "tmp")
+        os.mkdir(self.scratch)
+        patcher = mock.patch.object(tempfile, "tempdir", self.scratch)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.db_path = os.path.join(self.directory, "live.db")
+        _write_v2(self.db_path, [{"id": "ses_committed", "messages": [_user("nu")]}])
+        # Like OpenCode while it runs: WAL mode, a writer holding the file open, and rows that are
+        # committed but still only in the write-ahead log.
+        self.writer = sqlite3.connect(self.db_path)
+        self.addCleanup(self.writer.close)
+        self.writer.execute("pragma journal_mode=wal")
+        self.writer.execute("pragma wal_autocheckpoint=0")
+        self.writer.execute("insert into session_v2 (id) values ('ses_in_wal')")
+        self.writer.commit()
+
+    def test_the_snapshot_sees_rows_still_in_the_write_ahead_log_and_carries_no_wal_or_shm(self):
+        self.assertGreater(os.path.getsize(self.db_path + "-wal"), 0)
+        with outcome_join.Database(self.db_path) as db:
+            ids = {row["id"] for row in db.connection.execute("select id from session_v2")}
+            copied = os.listdir(db._temporary)
+        self.assertEqual(ids, {"ses_committed", "ses_in_wal"})
+        self.assertEqual(copied, ["live.db"])
+
+    def test_writes_to_the_snapshot_raise(self):
+        with outcome_join.Database(self.db_path) as db:
+            with self.assertRaises(sqlite3.OperationalError):
+                db.connection.execute("insert into session_v2 (id) values ('ses_new')")
+
+    def test_closing_removes_the_snapshot(self):
+        with outcome_join.Database(self.db_path) as db:
+            db.connection.execute("select 1")
+            self.assertEqual(len(os.listdir(self.scratch)), 1)
+        self.assertEqual(os.listdir(self.scratch), [])
+
+    def test_an_interrupted_snapshot_removes_its_temporary_copy(self):
+        db = outcome_join.Database(self.db_path)
+        self.addCleanup(db.close)
+        source = db._source
+
+        class Interrupting:
+            def backup(self, *_args, **_kwargs):
+                raise KeyboardInterrupt
+
+            def __getattr__(self, name):
+                return getattr(source, name)
+
+        db._source = Interrupting()
+        with self.assertRaises(KeyboardInterrupt):
+            db.connection
+        self.assertEqual(os.listdir(self.scratch), [])
+        db._source = source
+
+    def test_a_database_that_fails_to_open_closes_the_ones_opened_before_it(self):
+        broken = os.path.join(self.directory, "broken.db")
+        with open(broken, "w", encoding="utf8") as handle:
+            handle.write("not a database, just synthetic fixture text" * 100)
+        closed = []
+        real_close = outcome_join.Database.close
+
+        def recording_close(db):
+            closed.append(db.path.name)
+            real_close(db)
+
+        with mock.patch.object(outcome_join.Database, "close", recording_close):
+            with self.assertRaises(sqlite3.DatabaseError):
+                outcome_join.main(["--backward", "--db", self.db_path, "--db", broken])
+        self.assertEqual(closed, ["live.db"])
+        self.assertEqual(os.listdir(self.scratch), [])
+
+    def test_backward_never_copies_a_database_in_the_original_schema(self):
+        legacy = os.path.join(self.directory, "legacy.db")
+        _write_v1(legacy, [{"id": "ses_old"}])
+        snapshotted = []
+        real_snapshot = outcome_join.Database._snapshot
+
+        def recording_snapshot(db):
+            snapshotted.append(db.path.name)
+            return real_snapshot(db)
+
+        with mock.patch.object(outcome_join.Database, "_snapshot", recording_snapshot), \
+                mock.patch("sys.stdout"):
+            self.assertEqual(outcome_join.main(["--backward", "--db", legacy, "--db", self.db_path]), 0)
+        self.assertEqual(snapshotted, ["live.db"])
+        self.assertEqual(os.listdir(self.scratch), [])
+
+
+class TestChildSessions(unittest.TestCase):
+    """A change made by a subagent lives in its child session, linked back by `parent_id`."""
+
+    def setUp(self):
+        self.directory = tempfile.mkdtemp(prefix="outcome-join-children-")
+        self.addCleanup(shutil.rmtree, self.directory, True)
+        self.db_path = os.path.join(self.directory, "children.db")
+        talk = [_user("xi"), _assistant("claude-agent", "sonnet")]
+        _write_v2(self.db_path, [
+            # Delegated, and the child edited.
+            {"id": "ses_parent_edit", "messages": talk, "tools": [("subagent", "completed")]},
+            {"id": "ses_child_edit", "parent": "ses_parent_edit", "tools": [("edit", "completed")]},
+            # Delegated, and the child only read: nothing is hidden, so nothing changed.
+            {"id": "ses_parent_read", "messages": talk, "tools": [("subagent", "completed")]},
+            {"id": "ses_child_read", "parent": "ses_parent_read", "tools": [("read", "completed")]},
+            # Delegated, but the child session is not in the database: still undetermined.
+            {"id": "ses_parent_lost", "messages": talk, "tools": [("subagent", "completed")]},
+            # The edit is two generations down.
+            {"id": "ses_grandparent", "messages": talk, "tools": [("subagent", "completed")]},
+            {"id": "ses_middle", "parent": "ses_grandparent", "tools": [("subagent", "completed")]},
+            {"id": "ses_grandchild", "parent": "ses_middle", "tools": [("write", "completed")]},
+            # The child changed files through a shell: the parent is as undetermined as the child.
+            {"id": "ses_parent_shell", "messages": talk, "tools": [("subagent", "completed")]},
+            {"id": "ses_child_shell", "parent": "ses_parent_shell", "tools": [("shell", "completed")]},
+        ])
+
+    def changes(self, *session_ids):
+        with outcome_join.Database(self.db_path) as db:
+            rows = outcome_join.join([_entry(session_id, "sonnet") for session_id in session_ids], [db])
+        return {row["sessionID"]: row["codeChange"] for row in rows}
+
+    def test_a_session_counts_as_code_changed_when_a_child_session_edited(self):
+        self.assertEqual(self.changes("ses_parent_edit", "ses_grandparent"),
+                         {"ses_parent_edit": "yes", "ses_grandparent": "yes"})
+
+    def test_a_found_child_resolves_the_delegation_and_a_missing_one_does_not(self):
+        self.assertEqual(self.changes("ses_parent_read", "ses_parent_lost", "ses_parent_shell"),
+                         {"ses_parent_read": "no", "ses_parent_lost": "unknown", "ses_parent_shell": "unknown"})
+
+    def test_no_code_change_is_the_last_signal_while_it_is_dormant(self):
+        self.assertEqual(outcome_join.SIGNALS[-1][0], "no-code-change")
+
 
 class TestOriginalSchema(unittest.TestCase):
     """The original schema has no switch events; the model on a user message stands in."""
@@ -341,6 +488,8 @@ class TestBackward(unittest.TestCase):
         self.assertEqual(result["overridden"], 1)
         self.assertEqual(result["directions"], {"stronger": 1})
         self.assertEqual(result["moves"], {"claude-agent/haiku -> claude-agent/opus": 1})
+        # No session in this fixture made a tool call of any kind.
+        self.assertEqual(result["codeChange"], {"no": 3})
 
     def test_the_report_says_how_the_pick_was_inferred(self):
         with outcome_join.Database(self.db_path) as db:
@@ -380,7 +529,9 @@ class TestDefaults(unittest.TestCase):
                 os.environ["MODEL_ROUTER_DECISION_LOG"] = previous
 
     def test_the_log_lives_outside_the_repository(self):
-        repository = pathlib.Path(__file__).resolve().parents[5]
+        # The flake check runs this directory alone from the store, outside any checkout.
+        here = pathlib.Path(__file__).resolve()
+        repository = next((parent for parent in here.parents if (parent / "flake.nix").exists()), here.parent)
         os.environ["XDG_STATE_HOME"] = "/tmp/fixture-state"
         try:
             self.assertFalse(str(repository) in outcome_join.default_log())

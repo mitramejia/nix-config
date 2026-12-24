@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test"
-import { mkdtempSync, readFileSync, statSync, truncateSync } from "node:fs"
+import { afterAll, expect, test } from "bun:test"
+import { mkdtempSync, readdirSync, rmSync, readFileSync, statSync, truncateSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { Effect } from "effect"
@@ -7,7 +7,13 @@ import { ClassifierTimeout } from "./ClassifierError"
 import * as DecisionLog from "./DecisionLog"
 import { RouteDecision } from "./RouteDecision"
 
-const temp = () => mkdtempSync(path.join(tmpdir(), "model-router-log-"))
+const temps: string[] = []
+const temp = () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "model-router-log-"))
+  temps.push(directory)
+  return directory
+}
+afterAll(() => { for (const directory of temps) rmSync(directory, { recursive: true, force: true }) })
 
 const prompt = "synthetic fixture prompt: add a flag to the parser"
 
@@ -97,6 +103,30 @@ test("one salt is reused across writes, so the same prompt keeps one fingerprint
   const [first, second] = readFileSync(resolve().file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line))
   expect(first.prompt.fingerprint).toBe(second.prompt.fingerprint)
   expect(statSync(resolve().saltFile).mode & 0o777).toBe(0o600)
+})
+
+test("an empty salt file left by an interrupted start is replaced, so logging recovers", async () => {
+  const directory = temp()
+  const resolve = inDirectory(directory)
+  writeFileSync(resolve().saltFile, "", { mode: 0o600 })
+  await run(DecisionLog.make(undefined, resolve), observation({ sessionID: "ses_recovered" }))
+  const salt = readFileSync(resolve().saltFile, "utf8")
+  expect(salt).toMatch(/^[0-9a-f]{64}$/)
+  expect(statSync(resolve().saltFile).mode & 0o777).toBe(0o600)
+  const [entry] = readFileSync(resolve().file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line))
+  expect(entry).toMatchObject({ sessionID: "ses_recovered", prompt: { fingerprint: DecisionLog.fingerprintOf(salt, prompt) } })
+  // No temporary salt file is left beside the real one.
+  expect(readdirSync(directory).sort()).toEqual(["decisions.jsonl", "fingerprint-salt"])
+})
+
+test("an existing salt is read, never replaced", async () => {
+  const directory = temp()
+  const resolve = inDirectory(directory)
+  writeFileSync(resolve().saltFile, "existing-fixture-salt\n", { mode: 0o600 })
+  await run(DecisionLog.make(undefined, resolve))
+  expect(readFileSync(resolve().saltFile, "utf8")).toBe("existing-fixture-salt\n")
+  const [entry] = readFileSync(resolve().file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line))
+  expect(entry.prompt.fingerprint).toBe(DecisionLog.fingerprintOf("existing-fixture-salt", prompt))
 })
 
 test("a write that throws is swallowed, so a broken log cannot fail a route", async () => {

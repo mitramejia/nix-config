@@ -19,6 +19,8 @@ pkgs.runCommand "opencode-local-plugins" {
   cp -R ${./model-router} upstream/packages/plugin/model-router
   cp -R ${./model-router-tui} upstream/packages/plugin/model-router-tui
   chmod -R u+w upstream/packages/plugin/model-router upstream/packages/plugin/model-router-tui
+  # No test may append to a real decision log, even one that forgets to move it.
+  export MODEL_ROUTER_DECISION_LOG="$PWD/decision-log/decisions.jsonl"
   # The router imports effect, which resolves from the plugin package's dependencies.
   (cd upstream/packages/plugin/model-router && bun test)
   (cd upstream/packages/plugin/model-router-tui && bun test)

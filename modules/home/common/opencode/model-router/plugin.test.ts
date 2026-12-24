@@ -1,5 +1,5 @@
-import { expect, mock, test } from "bun:test"
-import { existsSync, mkdtempSync, readFileSync } from "node:fs"
+import { afterAll, expect, mock, test } from "bun:test"
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import http from "node:http"
 import net from "node:net"
 import { tmpdir } from "node:os"
@@ -15,6 +15,7 @@ process.env.DECISION_API_KEY = "test-key"
 // fingerprint salt, in a directory of this test's own instead of the operator's XDG state.
 const logDirectory = mkdtempSync(path.join(tmpdir(), "model-router-plugin-log-"))
 const decisionLog = path.join(logDirectory, "decisions.jsonl")
+afterAll(() => rmSync(logDirectory, { recursive: true, force: true }))
 process.env[routerConfig.decisionLog.fileEnv] = decisionLog
 const decisionLines = () =>
   (existsSync(decisionLog) ? readFileSync(decisionLog, "utf8") : "").split("\n").filter(Boolean).map((line) => JSON.parse(line))

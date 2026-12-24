@@ -108,18 +108,55 @@ export const options = (): Options => {
 
 const salts = new Map<string, string>()
 
-// 0600, created once. `wx` makes two routers starting together agree on one salt: the loser reads the
-// winner's, so a fingerprint stays comparable across restarts.
+// The salt file only ever appears whole: a fresh salt is written and synced to a private (0600) temporary
+// file in the same directory, then hard-linked into place, which fails if another router got there
+// first. The loser reads the winner's salt, so two routers starting together agree on one and a
+// fingerprint stays comparable across restarts. A crash can leave a stray temporary file but never an
+// empty or partial salt.
+const writeSaltFile = (saltFile: string, salt: string): string => {
+  const temporary = `${saltFile}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`
+  const fd = fs.openSync(temporary, "wx", 0o600)
+  try {
+    fs.writeFileSync(fd, salt)
+    fs.fsyncSync(fd)
+  } finally {
+    fs.closeSync(fd)
+  }
+  return temporary
+}
+
+const readExistingSalt = (saltFile: string): string | undefined => {
+  try {
+    return fs.readFileSync(saltFile, "utf8").trim()
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
+    throw error
+  }
+}
+
 const readSalt = (saltFile: string): string => {
   const cached = salts.get(saltFile)
   if (cached !== undefined) return cached
-  let salt: string
-  try {
-    salt = randomBytes(32).toString("hex")
-    fs.writeFileSync(saltFile, salt, { flag: "wx", mode: 0o600 })
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
-    salt = fs.readFileSync(saltFile, "utf8").trim()
+  let salt = readExistingSalt(saltFile)
+  if (!salt) {
+    const temporary = writeSaltFile(saltFile, randomBytes(32).toString("hex"))
+    try {
+      if (salt === undefined) {
+        try {
+          fs.linkSync(temporary, saltFile)
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+        }
+      } else {
+        // An empty salt can only be left by an older router interrupted between creating the file and
+        // writing it. It is corrupt, not a choice, so it is replaced whole rather than disabling the log.
+        fs.renameSync(temporary, saltFile)
+      }
+    } finally {
+      fs.rmSync(temporary, { force: true })
+    }
+    // Whatever is in place now is the salt, whether this router or a concurrent one put it there.
+    salt = readExistingSalt(saltFile)
   }
   if (!salt) throw new Error(`empty fingerprint salt in ${saltFile}`)
   salts.set(saltFile, salt)

@@ -39,6 +39,12 @@
         shift
         work=$(mktemp -d)
         trap 'rm -rf "$work"' EXIT
+        # Whatever a test writes lands in this run's own directory and goes with it: temporary
+        # directories, and the decision log even for a test that forgets to move it off the
+        # operator's XDG state.
+        mkdir -p "$work/tmp"
+        export TMPDIR="$work/tmp"
+        export MODEL_ROUTER_DECISION_LOG="$work/state/model-router/decisions.jsonl"
         mkdir -p "$work/packages/plugin"
         ln -s ${home.programs.opencode.package.pluginNodeModules}/packages/plugin/node_modules "$work/packages/plugin/node_modules"
         for package in model-router model-router-tui; do
@@ -83,6 +89,15 @@
         cd ${../modules/home/common/decision-model-server}
         # Discover every test module, not only the launcher's: the benchmark runner and
         # labelling tool tests live here too and must gate the flake.
+        python3 -B -m unittest discover -v -s . -p 'test_*.py'
+        touch "$out"
+      '';
+    # The decision log's outcome join, against the synthetic fixture databases its tests build.
+    model-router-outcomes-unit = let
+      pkgs = validationPkgs.${host.system};
+    in
+      pkgs.runCommand "model-router-outcomes-unit" {nativeBuildInputs = [pkgs.python3];} ''
+        cd ${../modules/home/common/opencode/model-router/outcomes}
         python3 -B -m unittest discover -v -s . -p 'test_*.py'
         touch "$out"
       '';

@@ -6,10 +6,11 @@ happened next: which model answered, what it cost, whether tool calls failed,
 whether a code change came out, which model was chosen on each message, and
 whether the session was simply abandoned.
 
-Read-only, always. By default the database is copied to a temporary directory
-and the copy is opened; the original is never opened for writing and never
-modified. `--no-copy` opens the original with SQLite's read-only URI mode
-instead, which is cheaper but asks SQLite to recover any write-ahead log.
+Read-only, always. The database is opened with SQLite's read-only URI mode
+and, by default, snapshotted with SQLite's online backup into a temporary file
+that the queries then run against; the original is never opened for writing
+and never modified. `--no-copy` queries the read-only handle directly instead,
+which is cheaper but holds a read transaction on the live database.
 
 The signals mean "something went wrong in this session". They do not mean "the
 model choice was wrong": a strong model can still be abandoned, and a weak one
@@ -40,8 +41,9 @@ FAMILIES = LADDER + ("fable",)
 # The router's own alias. A switch back to it re-commits the router rather than overriding it.
 ALIAS = "auto"
 
-# Tools whose success is a code change. The current schema records no patch part and leaves the
-# session's `summary_*` columns unset, so a completed edit is the evidence that is actually there.
+# Tools whose success is a code change. The current schema records no patch part, and the session's
+# `summary_*` columns are set for only a few sessions (none of them routed on this machine), so a
+# completed edit is the evidence that is actually there.
 EDIT_TOOLS = frozenset({"edit", "write", "patch", "multiedit", "apply_patch"})
 
 # Tools that can change files without saying so. A session that used one and nothing from EDIT_TOOLS
@@ -50,17 +52,24 @@ EDIT_TOOLS = frozenset({"edit", "write", "patch", "multiedit", "apply_patch"})
 # machine's history every Claude-routed session edited through `shell`.
 OPAQUE_TOOLS = frozenset({"shell", "bash", "execute", "subagent", "task"})
 
+# Tools that hand work to a child session. The child's own calls are recorded under its own session,
+# linked back by `parent_id`, so once that child is found these calls hide nothing.
+DELEGATING_TOOLS = frozenset({"subagent", "task"})
+
 TOOL_FAILURE_RATE = 0.2
 TOOL_FAILURE_MIN_CALLS = 5
 REPEAT_SIMILARITY = 0.9
 
 # Strongest first. The order is the report's order and the reason a session is listed.
+# `no-code-change` comes last and is dormant for now: even following child sessions, most routed
+# sessions on this machine change files only through `shell` or `execute`, so it is undetermined for
+# them and the few sessions it can speak for say little.
 SIGNALS = (
     ("switched-away", "the session moved off the model the router chose"),
     ("tool-failures", f"at least {int(TOOL_FAILURE_RATE * 100)}% of tool calls failed"),
-    ("no-code-change", "no code change was produced (undetermined sessions excluded)"),
     ("repeated", "a user message repeated or corrected an earlier one"),
     ("abandoned", "the last user message was never answered"),
+    ("no-code-change", "no code change, child sessions included (dormant: mostly undetermined)"),
 )
 
 
@@ -103,29 +112,79 @@ def default_databases():
     return found or sorted(directory.glob("*.db"))
 
 
+def _open_read_only(path):
+    """SQLite's read-only URI mode: a write through this handle raises instead of touching the file."""
+    connection = sqlite3.connect(f"file:{pathlib.Path(path).resolve()}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
+    return connection
+
+
+def _has_rows(connection, table):
+    exists = connection.execute("select 1 from sqlite_master where type='table' and name=?", (table,)).fetchone()
+    if not exists:
+        return False
+    return connection.execute(f"select exists(select 1 from {table})").fetchone()[0] == 1
+
+
 class Database:
-    """A read-only handle. The copy includes the write-ahead log, so it sees the same rows."""
+    """A read-only handle.
+
+    The live database is only ever opened with SQLite's read-only URI mode. By default its rows are
+    then taken as one consistent snapshot with SQLite's online backup into a temporary file, which
+    is what the queries run against: OpenCode is usually running and may checkpoint its write-ahead
+    log at any moment, and copying the database, `-wal` and `-shm` files one after another could
+    tear across such a checkpoint. The snapshot is taken on first use of `connection`, so a database
+    the caller only asks the schema of is never copied.
+    """
 
     def __init__(self, path, copy=True):
         self.path = pathlib.Path(path)
+        self._copy = copy
         self._temporary = None
-        if copy:
-            self._temporary = tempfile.mkdtemp(prefix="model-router-outcomes-")
-            target = pathlib.Path(self._temporary) / self.path.name
-            for suffix in ("", "-wal", "-shm"):
-                source = self.path.with_name(self.path.name + suffix)
-                if source.exists():
-                    shutil.copy2(source, target.with_name(target.name + suffix))
-            opened = target
-        else:
-            opened = self.path
-        self.connection = sqlite3.connect(f"file:{opened}?mode=ro", uri=True)
-        self.connection.row_factory = sqlite3.Row
+        self._connection = None
+        self._source = _open_read_only(self.path)
+        try:
+            self._schema = "v2" if _has_rows(self._source, "session_v2") else "v1"
+        except BaseException:
+            self._source.close()
+            raise
+
+    @property
+    def connection(self):
+        if self._connection is None:
+            self._connection = self._snapshot() if self._copy else self._source
+        return self._connection
+
+    def _snapshot(self):
+        temporary = tempfile.mkdtemp(prefix="model-router-outcomes-")
+        try:
+            target = pathlib.Path(temporary) / self.path.name
+            copy = sqlite3.connect(target)
+            try:
+                self._source.backup(copy)
+                # The copy carries the source's WAL flag; a rollback journal lets it open read-only
+                # without a `-shm` beside it.
+                copy.execute("pragma journal_mode=delete")
+            finally:
+                copy.close()
+            snapshot = _open_read_only(target)
+        except BaseException:
+            shutil.rmtree(temporary, ignore_errors=True)
+            raise
+        self._temporary = temporary
+        self._source.close()
+        self._source = None
+        return snapshot
 
     def close(self):
-        self.connection.close()
+        if self._connection is not None:
+            self._connection.close()
+        if self._source is not None and self._source is not self._connection:
+            self._source.close()
+        self._connection = self._source = None
         if self._temporary:
             shutil.rmtree(self._temporary, ignore_errors=True)
+            self._temporary = None
 
     def __enter__(self):
         return self
@@ -134,17 +193,12 @@ class Database:
         self.close()
 
     def has_rows(self, table):
-        exists = self.connection.execute(
-            "select 1 from sqlite_master where type='table' and name=?", (table,)
-        ).fetchone()
-        if not exists:
-            return False
-        return self.connection.execute(f"select exists(select 1 from {table})").fetchone()[0] == 1
+        return _has_rows(self.connection, table)
 
     @property
     def schema(self):
         """`v2` once sessions moved to `session_v2`, else the original `session` tables."""
-        return "v2" if self.has_rows("session_v2") else "v1"
+        return self._schema
 
 
 def session_facts(db, session_ids=None):
@@ -155,7 +209,8 @@ def session_facts(db, session_ids=None):
 def _blank():
     return {
         "models": [], "switches": [], "user_texts": [], "answered_after_last_user": True,
-        "tool_calls": 0, "tool_errors": 0, "code_change": False, "opaque_calls": 0, "cost": 0.0, "found": False,
+        "tool_calls": 0, "tool_errors": 0, "code_change": False, "opaque_calls": 0, "delegated_calls": 0,
+        "cost": 0.0, "found": False, "parent": None,
     }
 
 
@@ -166,19 +221,76 @@ def code_change(facts):
     return "unknown" if facts["opaque_calls"] else "no"
 
 
+def _with_descendants(db, table, session_ids):
+    """The wanted sessions plus every session spawned under them, through `parent_id`."""
+    if session_ids is None or not _has_column(db, table, "parent_id"):
+        return session_ids
+    children = collections.defaultdict(list)
+    for row in db.connection.execute(f"select id, parent_id from {table} where parent_id is not null"):
+        children[row["parent_id"]].append(row["id"])
+    found, pending = set(session_ids), list(session_ids)
+    while pending:
+        for child in children.get(pending.pop(), ()):
+            if child not in found:
+                found.add(child)
+                pending.append(child)
+    return found
+
+
+def _has_column(db, table, column):
+    return any(row[1] == column for row in db.connection.execute(f"pragma table_info({table})"))
+
+
+def _fold_children(facts):
+    """A session changed code if it, or any session spawned under it, made a completed edit.
+
+    Changes are often made by a subagent, whose tool calls live in its own child session. A child's
+    hidden-effect calls count against its ancestors too, and a delegating call stops hiding anything
+    once its child session is found.
+    """
+    children = collections.defaultdict(list)
+    for session_id, entry in facts.items():
+        if entry["parent"] in facts:
+            children[entry["parent"]].append(session_id)
+    folded = {}
+
+    def fold(session_id, visiting):
+        if session_id in folded:
+            return folded[session_id]
+        entry = facts[session_id]
+        change = entry["code_change"]
+        opaque = entry["opaque_calls"] - (entry["delegated_calls"] if children[session_id] else 0)
+        for child in children[session_id]:
+            if child in visiting:
+                continue
+            child_change, child_opaque = fold(child, visiting | {child})
+            change = change or child_change
+            opaque += child_opaque
+        folded[session_id] = (change, opaque)
+        return folded[session_id]
+
+    for session_id in facts:
+        change, opaque = fold(session_id, {session_id})
+        facts[session_id]["code_change"], facts[session_id]["opaque_calls"] = change, opaque
+    return facts
+
+
 def _only(session_ids, facts):
+    facts = _fold_children(dict(facts))
     return {key: value for key, value in facts.items() if session_ids is None or key in session_ids}
 
 
 def _sessions_table(db, table, session_ids):
     facts = collections.defaultdict(_blank)
+    parent = "parent_id" if _has_column(db, table, "parent_id") else "null as parent_id"
     for row in db.connection.execute(
-        f"select id, cost, summary_files, summary_additions, summary_deletions, model from {table}"
+        f"select id, cost, summary_files, summary_additions, summary_deletions, model, {parent} from {table}"
     ):
         if session_ids is not None and row["id"] not in session_ids:
             continue
         entry = facts[row["id"]]
         entry["found"] = True
+        entry["parent"] = row["parent_id"]
         entry["cost"] = row["cost"] or 0.0
         entry["code_change"] = bool((row["summary_files"] or 0) or (row["summary_additions"] or 0) or (row["summary_deletions"] or 0))
         try:
@@ -188,7 +300,8 @@ def _sessions_table(db, table, session_ids):
     return facts
 
 
-def _facts_v2(db, session_ids):
+def _facts_v2(db, wanted):
+    session_ids = _with_descendants(db, "session_v2", wanted)
     facts = _sessions_table(db, "session_v2", session_ids)
     for row in db.connection.execute(
         "select session_id, type, data from session_message"
@@ -220,10 +333,12 @@ def _facts_v2(db, session_ids):
         if status == "completed" and data.get("name") in EDIT_TOOLS:
             entry["code_change"] = True
         entry["opaque_calls"] += data.get("name") in OPAQUE_TOOLS
-    return _only(session_ids, facts)
+        entry["delegated_calls"] += data.get("name") in DELEGATING_TOOLS
+    return _only(wanted, facts)
 
 
-def _facts_v1(db, session_ids):
+def _facts_v1(db, wanted):
+    session_ids = _with_descendants(db, "session", wanted)
     facts = _sessions_table(db, "session", session_ids)
     for row in db.connection.execute("select session_id, data from message order by session_id, time_created"):
         if session_ids is not None and row["session_id"] not in session_ids:
@@ -258,7 +373,8 @@ def _facts_v1(db, session_ids):
         if status == "completed" and data.get("tool") in EDIT_TOOLS:
             entry["code_change"] = True
         entry["opaque_calls"] += data.get("tool") in OPAQUE_TOOLS
-    return _only(session_ids, facts)
+        entry["delegated_calls"] += data.get("tool") in DELEGATING_TOOLS
+    return _only(wanted, facts)
 
 
 # --- the join ----------------------------------------------------------------
@@ -312,13 +428,13 @@ def signals_for(entry, facts):
         rate = facts["tool_errors"] / facts["tool_calls"]
         if rate >= TOOL_FAILURE_RATE:
             found.append(("tool-failures", f"{facts['tool_errors']}/{facts['tool_calls']} failed ({rate:.0%})"))
-    if code_change(facts) == "no":
-        found.append(("no-code-change", "no edit, write or patch recorded"))
     repeats = repeated_messages(facts["user_texts"])
     if repeats:
         found.append(("repeated", f"{repeats} repeated or restated user message(s)"))
     if not facts["answered_after_last_user"]:
         found.append(("abandoned", "last user message has no assistant reply"))
+    if code_change(facts) == "no":
+        found.append(("no-code-change", "no edit, write or patch recorded, here or in a child session"))
     return found
 
 
@@ -364,6 +480,7 @@ def backward(databases):
     routed = overridden = 0
     directions = collections.Counter()
     moves = collections.Counter()
+    changes = collections.Counter()
     for db in databases:
         if db.schema != "v2":
             # The original schema records no switch events, so a router pick cannot be told from a
@@ -374,7 +491,8 @@ def backward(databases):
             "select session_id, data from session_message where type='model-switched' order by session_id, seq"
         ):
             sessions[row["session_id"]].append(json.loads(row["data"]))
-        for switches in sessions.values():
+        picked = []
+        for session_id, switches in sessions.items():
             pick = next(
                 (
                     switch for switch in switches
@@ -388,6 +506,7 @@ def backward(databases):
             if not pick:
                 continue
             routed += 1
+            picked.append(session_id)
             chosen = ref(pick["model"])
             after_pick = switches[switches.index(pick) + 1:]
             away = [
@@ -400,9 +519,11 @@ def backward(databases):
                 after = ref(away[0]["model"])
                 directions[direction(chosen.split("/")[-1], after.split("/")[-1])] += 1
                 moves[f"{chosen} -> {after}"] += 1
+        facts = session_facts(db, set(picked))
+        changes.update(code_change(facts[session_id]) if session_id in facts else "unmatched" for session_id in picked)
     unreadable = sum(1 for db in databases if db.schema != "v2")
     return {"routed": routed, "overridden": overridden, "directions": dict(directions), "moves": dict(moves),
-            "databasesWithoutSwitchEvents": unreadable}
+            "codeChange": dict(changes), "databasesWithoutSwitchEvents": unreadable}
 
 
 # --- reporting ---------------------------------------------------------------
@@ -472,6 +593,12 @@ def render_backward(result):
         out.append("  moves:")
         for move, count in sorted(result["moves"].items(), key=lambda item: -item[1]):
             out.append(f"    {count:4d}  {move}")
+    if result["codeChange"]:
+        out.append("")
+        out.append("  code change in the routed sessions (child sessions included):")
+        for name in ("yes", "no", "unknown", "unmatched"):
+            if result["codeChange"].get(name):
+                out.append(f"    {result['codeChange'][name]:4d}  {name}")
     if result["databasesWithoutSwitchEvents"]:
         out.append("")
         out.append(f"  {result['databasesWithoutSwitchEvents']} database(s) use the original schema, which records no switch")
@@ -502,8 +629,13 @@ def main(argv=None):
               file=sys.stderr)
         return 2
 
-    databases = [Database(path, copy=not args.no_copy) for path in paths]
+    # Opened one at a time inside the `try`, so a database that fails to open (or a Ctrl-C) still
+    # closes the ones before it and removes their snapshots. A snapshot is taken only when a query
+    # needs rows, so `--backward` never copies a database in the original schema it cannot read.
+    databases = []
     try:
+        for path in paths:
+            databases.append(Database(path, copy=not args.no_copy))
         if args.backward:
             result = backward(databases)
             print(json.dumps(result, indent=2) if args.json else render_backward(result))
