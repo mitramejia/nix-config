@@ -81,7 +81,9 @@
     in
       pkgs.runCommand "decision-model-server-unit" {nativeBuildInputs = [pkgs.python3];} ''
         cd ${../modules/home/common/decision-model-server}
-        python3 -B -m unittest -v test_launcher
+        # Discover every test module, not only the launcher's: the benchmark runner and
+        # labelling tool tests live here too and must gate the flake.
+        python3 -B -m unittest discover -v -s . -p 'test_*.py'
         touch "$out"
       '';
   };
