@@ -1,6 +1,9 @@
 import { expect, mock, test } from "bun:test"
+import { existsSync, mkdtempSync, readFileSync } from "node:fs"
 import http from "node:http"
 import net from "node:net"
+import { tmpdir } from "node:os"
+import path from "node:path"
 import { Effect, Layer } from "effect"
 import { routerConfig } from "./config"
 import { Classifier, ClassifierInvalidAnswer, ClassifierUnavailable, decision, type Candidate } from "./index"
@@ -8,6 +11,13 @@ import { Classifier, ClassifierInvalidAnswer, ClassifierUnavailable, decision, t
 // The real transport test below talks to a stub classifier, which the deployed
 // one requires a bearer key for; the environment override stands in for its file.
 process.env.DECISION_API_KEY = "test-key"
+// Routing writes a decision log line through the production path. The override keeps it, and its
+// fingerprint salt, in a directory of this test's own instead of the operator's XDG state.
+const logDirectory = mkdtempSync(path.join(tmpdir(), "model-router-plugin-log-"))
+const decisionLog = path.join(logDirectory, "decisions.jsonl")
+process.env[routerConfig.decisionLog.fileEnv] = decisionLog
+const decisionLines = () =>
+  (existsSync(decisionLog) ? readFileSync(decisionLog, "utf8") : "").split("\n").filter(Boolean).map((line) => JSON.parse(line))
 
 mock.module("@opencode/plugin", () => ({ Plugin: { define: (definition: unknown) => definition } }))
 const { createModelRouter } = await import("./plugin")
@@ -194,6 +204,22 @@ test("first real prompt classifies among the alias's provider and pins the same 
   await h.prompt("claude", "first task")
   expect(h.classified).toEqual([{ text: "first task", items: ["opus", "haiku"], explicit: undefined }])
   expect(h.switches).toEqual([{ sessionID: "claude", model: { providerID: "claude-agent", id: "haiku", variant: "high" } }])
+})
+
+test("a routed session appends one decision log line, and a later turn on the same pin adds none", async () => {
+  const before = decisionLines().length
+  const h = await harness({ route: async (_text, items) => ({ model: items.at(-1)!.id, effort: "high" }) })
+  h.session("ses_logged", modelRouter("default"))
+  await h.prompt("ses_logged", "a synthetic first prompt")
+  await h.prompt("ses_logged", "a synthetic second prompt")
+  const written = decisionLines().slice(before).filter((entry) => entry.sessionID === "ses_logged")
+  expect(written).toHaveLength(1)
+  expect(written[0]).toMatchObject({
+    schema: 1, why: "Routed", chosen: { providerID: "claude-agent", id: "haiku", variant: "high" },
+    classifier: { name: routerConfig.classifier }, prompt: { length: "a synthetic first prompt".length },
+  })
+  expect(written[0].prompt.fingerprint).toMatch(/^sha256:[0-9a-f]{32}$/)
+  expect(written[0].prompt.text).toBeUndefined()
 })
 
 test("a classifier answer from another provider's catalog is not pinned; the alias's backing model is", async () => {

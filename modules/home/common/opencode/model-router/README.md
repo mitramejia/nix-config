@@ -21,7 +21,8 @@ Dependencies point one way: domain → services → adapters → plugin.
 - `services/` are Effect 4 services (supplied by OpenCode at runtime):
   `Classifier` (over the loopback D3 protocol in `D3.ts`), `ProviderHealth`,
   `SessionPins` (a bounded LRU of `RouteDecision`s), `Router` (decides routes and
-  failovers from the policy) and `Host` (the OpenCode capabilities the router
+  failovers from the policy), `DecisionLog` (one line per decided session, see
+  [Decision log](#decision-log)) and `Host` (the OpenCode capabilities the router
   needs). `makeRouterLayer` provides all of them except `Host`.
 - `adapters/` bind to OpenCode: `HostLive.ts` implements `Host`, `aliases.ts`
   injects the aliases, `session.ts` holds the prompt, retry and recovery handlers.
@@ -162,6 +163,105 @@ out, including a switch made while classification runs.
 ## Restrictions
 
 `private.modelRouter.disabledModels` and `private.modelRouter.disabledEfforts` (Home Manager, in `modules/home/common/opencode.nix`) are written to `model-router/restrictions.json` on rebuild and read at plugin setup. They apply after the classifier answers, so the classifier is not retrained and does not know about them. A disabled model is never routed: the strongest allowed model below it in tier order is used instead, or the strongest allowed model overall when none is below. The substitution is logged as "disabled model replaced by the strongest allowed model below it". A disabled effort is dropped from the routed request, including an effort the user named on the model. A missing file disables nothing; a malformed one fails plugin setup.
+
+## Decision log
+
+Every session `Router.route` decided for appends one JSON line to
+`$XDG_STATE_HOME/model-router/decisions.jsonl` (0600, created on first use).
+The log lives outside this repository and is never committed: this directory is
+public, and the prompts, labels and logs stay on the machine that made them.
+
+```json
+{
+  "schema": 1,
+  "at": "2026-12-24T09:15:02.441Z",
+  "sessionID": "ses_...",
+  "classifier": { "name": "vllm-sr/d3-lite" },
+  "prompt": { "fingerprint": "sha256:5f2c…", "length": 412 },
+  "questions": [{ "question": "difficulty", "ms": 820 }],
+  "why": "Routed",
+  "chosen": { "providerID": "claude-agent", "id": "haiku", "variant": "low" },
+  "ms": 1310
+}
+```
+
+- **`why` is the `RouteDecision` tag**, not a second vocabulary: `Routed` (the
+  classifier answered), `Fallback` (it failed, so the alias's backing model), or
+  `Diverted` (its provider was already down). `cause` carries the reason — the
+  classifier error tag, `NoCandidates`, the failure kind, or the skip reason.
+  `Skipped` records a routing attempt that found no model to fall back to.
+  Failovers are not logged: they are a later turn's event, not the session's
+  decision.
+- **`classifier` is an object** so a snapshot revision can join the name without
+  a schema bump. The pinned name is the version, because it must change together
+  with its reviewed snapshot (see `classifier.json` above).
+- **Per question, `ms` is always recorded; `percentages` and `confidence` are
+  optional** and absent while the decode keeps only the winning option. A decode
+  that reports them adds them to the observation `timed` pushes in
+  `Classifier.choose` and nothing else moves: both the entry type and every
+  reader already treat them as optional.
+- **The prompt is a salted digest and a length, never the text.** The salt is 32
+  random bytes in `fingerprint-salt` beside the log, 0600, minted once, and never
+  in the repo; without it the log would be a dictionary anyone could confirm a
+  guess against. The same prompt keeps one fingerprint across restarts.
+  `MODEL_ROUTER_LOG_PROMPTS=1` also stores the text. It is off by default and
+  stays local.
+- **Writes are append-only and crash-safe.** The whole line is built before it is
+  handed to the kernel, so a crash can cut the last line short but cannot corrupt
+  an earlier one; the next write closes a torn line first, and readers skip lines
+  they cannot parse.
+- **A failed write never breaks routing.** `record` cannot fail: a broken or
+  read-only state directory is logged as "decision log write failed" and the
+  route is returned unchanged.
+- `MODEL_ROUTER_DECISION_LOG` moves the log (and its salt, as `<file>.salt`).
+  The tests set it so they never append to the operator's own log.
+
+### How a session turned out
+
+`outcomes/outcome_join.py` joins the log to OpenCode's own database by session
+ID. It is **read-only**: by default the database is copied to a temporary
+directory and the copy opened, so the original is never opened for writing;
+`--no-copy` opens the original with SQLite's read-only URI mode instead.
+
+```sh
+modules/home/common/opencode/model-router/outcomes/outcome_join.py              # join the log
+modules/home/common/opencode/model-router/outcomes/outcome_join.py --backward   # the one-off backward count
+python3 -m unittest discover -s modules/home/common/opencode/model-router/outcomes
+```
+
+Both OpenCode schemas are read: the current one (`session_v2`, `session_message`,
+`session_part`, with `model-switched` events) and the original one (`session`,
+`message` with a role, `part` with patches), where the model chosen on a user
+message stands in for the missing switch event.
+
+Signals, strongest to weakest: a switch away from the chosen model (with its
+direction on the Haiku → Sonnet → Opus ladder; Fable is prose, so a move to or
+from it is sideways), a tool failure rate at or above 20% over at least five
+calls, no code change, a repeated or restated user message, and a last user
+message that was never answered. **These mean something went wrong in the
+session, not that the model choice was wrong.** They find sessions worth
+labelling by hand; they do not label.
+
+One limitation is explicit in the output rather than hidden: the current schema
+leaves `summary_additions`, `summary_deletions` and `summary_files` unset and
+records no patch part, so a code change is read from a completed `edit`, `write`
+or `patch` call. A session that only used `shell` is reported as **undetermined**,
+not as "no code change" — on this machine every Claude-routed session edited
+through `shell`, and counting those as unchanged would raise the signal on all of
+them and mean nothing.
+
+### Looking backward
+
+Asked once, before the log existed (MIT-179, MIT-170 open question 3). The
+router's pick is read from the switch only the router makes, `claude-agent/auto`
+to a concrete Claude Agent model; a later switch off that model is an override.
+On this machine, **100 sessions were routed to a Claude model and 18 of them
+were overridden** (18%): 12 moved up the ladder and 6 sideways, most often Haiku
+→ Sonnet (6) and Haiku → Opus 5 (5). Eighteen is enough to say overrides happen
+and usually move upward; it is too few to compare models or set a threshold on.
+The older database uses the original schema, which records no switch events, so
+a router pick cannot be told from a manual one there and it is not counted.
+Logging forward is where this pays off.
 
 ## Aliases and candidates
 

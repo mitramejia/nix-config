@@ -1,4 +1,4 @@
-import { Array as Arr, Context, Effect, Layer, Option } from "effect"
+import { Array as Arr, Clock, Context, Effect, Layer, Option } from "effect"
 import {
   candidates, classifyFailure, defaultPolicy, divertTarget, eligibleProviders, failoverTarget, noRestriction, providers, restrictChoice,
   shouldFailover, type Candidate, type CatalogModel, type ModelRef, type ProviderFailure, type ProviderID, type Restriction,
@@ -6,6 +6,7 @@ import {
 } from "../domain"
 import * as Classifier from "./Classifier"
 import { ClassifierInvalidAnswer } from "./ClassifierError"
+import * as DecisionLog from "./DecisionLog"
 import * as ProviderHealth from "./ProviderHealth"
 import { NoCandidates, RouteDecision, type FailedOver, type FallbackCause } from "./RouteDecision"
 
@@ -67,6 +68,7 @@ export const make = (policy: RoutingPolicy = defaultPolicy, restriction: Restric
   Effect.gen(function* () {
     const classifier = yield* Classifier.Service
     const health = yield* ProviderHealth.Service
+    const log = yield* DecisionLog.Service
 
     const healthView = Effect.map(health.snapshot, (snapshot) => ({
       snapshot,
@@ -76,8 +78,14 @@ export const make = (policy: RoutingPolicy = defaultPolicy, restriction: Restric
     // Family ID patterns are disjoint across providers, so a chosen ID names one entry. The alias's provider
     // reads the task's difficulty, which own-provider scope makes the only provider in the pool anyway. The
     // restriction applies to the answer only: the classifier was asked over the full pool.
-    const classify = Effect.fnUntraced(function* (input: RouteInput, pool: Arr.NonEmptyReadonlyArray<Entry>) {
-      const choice = yield* classifier.choose(input.alias, input.text, Arr.map(pool, (entry) => entry.candidate), input.explicitEffort)
+    const classify = Effect.fnUntraced(function* (
+      input: RouteInput,
+      pool: Arr.NonEmptyReadonlyArray<Entry>,
+      questions: DecisionLog.QuestionObservation[],
+    ) {
+      const choice = yield* classifier.choose(
+        input.alias, input.text, Arr.map(pool, (entry) => entry.candidate), input.explicitEffort, questions,
+      )
       const chosen = pool.find((entry) => entry.candidate.id === choice.model)
       if (!chosen) return yield* new ClassifierInvalidAnswer({ message: `classifier chose unknown model ${choice.model}` })
       const restricted = restrictChoice(pool, chosen, choice.effort, restriction)
@@ -92,8 +100,7 @@ export const make = (policy: RoutingPolicy = defaultPolicy, restriction: Restric
       })
     })
 
-    const route = Effect.fn("Router.route")(
-      function* (input: RouteInput) {
+    const decide = Effect.fnUntraced(function* (input: RouteInput, questions: DecisionLog.QuestionObservation[]) {
         const { snapshot, isHealthy } = yield* healthView
         const { alias, backing, explicitEffort, models } = input
         const down = snapshot[alias]
@@ -107,7 +114,7 @@ export const make = (policy: RoutingPolicy = defaultPolicy, restriction: Restric
         const pool = eligibleProviders(alias, policy, isHealthy).flatMap((providerID) =>
           candidates(models, false, providerID).map((candidate): Entry => ({ providerID, candidate })))
         const classified: Effect.Effect<RouteDecision, FallbackCause> = Arr.isReadonlyArrayNonEmpty(pool)
-          ? classify(input, pool)
+          ? classify(input, pool, questions)
           : Effect.fail(new NoCandidates({ alias }))
         const decision = yield* classified.pipe(
           Effect.catch((cause) =>
@@ -117,6 +124,20 @@ export const make = (policy: RoutingPolicy = defaultPolicy, restriction: Restric
             )),
         )
         yield* Effect.logInfo("route decided").pipe(Effect.annotateLogs({ outcome: decision._tag }))
+        return decision
+    })
+
+    // The log is written after the decision is settled and before it is returned, so every session the
+    // router decided for leaves exactly one line. Recording never fails, so it cannot change the route.
+    const route = Effect.fn("Router.route")(
+      function* (input: RouteInput) {
+        const questions: DecisionLog.QuestionObservation[] = []
+        const started = yield* Clock.currentTimeMillis
+        const decision = yield* decide(input, questions)
+        yield* log.record({
+          sessionID: input.sessionID, text: input.text, questions, decision,
+          ms: (yield* Clock.currentTimeMillis) - started,
+        })
         return decision
       },
       (effect, input) => Effect.annotateLogs(effect, { sessionID: input.sessionID, alias: input.alias }),

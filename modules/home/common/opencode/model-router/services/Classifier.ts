@@ -2,6 +2,7 @@ import { Array as Arr, Clock, Context, Effect, Layer, Option } from "effect"
 import { routerConfig } from "../config"
 import { decision, familyCandidate, providerCatalogs, type Candidate, type ProviderID } from "../domain"
 import { ClassifierTimeout, type ClassifierError } from "./ClassifierError"
+import type { QuestionObservation } from "./DecisionLog"
 import * as D3 from "./D3"
 
 export type Choice = Readonly<{ model: string; effort?: string }>
@@ -10,11 +11,18 @@ export type Options = Readonly<{ port: number; budgetMs: number }>
 
 export interface Interface {
   // Reads the task, then maps what it learns to one of the provider's candidates, within one budget.
+  //
+  // `questions` is appended to, one entry per question actually asked, for the decision log; the answer
+  // itself does not change, so a caller that does not log leaves it out. Each entry carries only what the
+  // decode reported: a decode that gains per-option percentages and an overall confidence adds them to
+  // the object `timed` pushes below, and no reader changes, because a reader already treats them as
+  // optional.
   readonly choose: (
     provider: ProviderID,
     state: string,
     candidates: Arr.NonEmptyReadonlyArray<Candidate>,
     explicitEffort?: string,
+    questions?: QuestionObservation[],
   ) => Effect.Effect<Choice, ClassifierError>
 }
 
@@ -65,23 +73,34 @@ export const make = ({ port, budgetMs }: Options): Interface => {
       (index) => options[index].value,
     )
 
+  // Times one question and records it. The observation starts with what this layer knows; a decode that
+  // reports per-option percentages and a confidence adds them to the pushed object.
+  const timed = <T>(question: string, asked: Effect.Effect<T, ClassifierError>, into?: QuestionObservation[]) =>
+    Effect.gen(function* () {
+      const started = yield* Clock.currentTimeMillis
+      const answer = yield* asked
+      into?.push({ question, ms: (yield* Clock.currentTimeMillis) - started })
+      return answer
+    })
+
   const choose = Effect.fn("Classifier.choose")(function* (
     provider: ProviderID,
     state: string,
     candidates: Arr.NonEmptyReadonlyArray<Candidate>,
     explicitEffort?: string,
+    questions?: QuestionObservation[],
   ): Effect.fn.Return<Choice, ClassifierError> {
     const deadline = (yield* Clock.currentTimeMillis) + budgetMs
     const catalog = providerCatalogs[provider]
     const choice = (model: Candidate, effort?: string): Choice => decision(model, effort, explicitEffort) ?? { model: model.id }
     // With one candidate and a settled effort there is nothing a question could change.
     if (candidates.length === 1 && (explicitEffort !== undefined || candidates[0].efforts.length === 0)) return choice(candidates[0])
-    const { band, effort } = yield* pick(state, difficultyQuestion, deadline)
+    const { band, effort } = yield* timed("difficulty", pick(state, difficultyQuestion, deadline), questions)
     const ranked = familyCandidate(candidates, catalog.difficultyFamilies[band], provider) ?? candidates[0]
     const prose = catalog.proseFamily === undefined ? undefined : familyCandidate(candidates, catalog.proseFamily, provider)
     if (prose === undefined || prose === ranked) return choice(ranked, effort)
     // A failed deliverable question keeps the difficulty band's model.
-    const override = yield* pick(state, deliverableQuestion, deadline).pipe(
+    const override = yield* timed("deliverable", pick(state, deliverableQuestion, deadline), questions).pipe(
       Effect.tapError((error) => Effect.logWarning("deliverable classification failed").pipe(
         Effect.annotateLogs({ model: ranked.id, error: error._tag }),
       )),

@@ -18,6 +18,15 @@ export const routerConfig = {
   apiKeyEnv: "DECISION_API_KEY",
   // Written by Home Manager from `private.modelRouter`; absent means nothing is disabled.
   restrictionsFile: path.join(configHome, "opencode", "model-router", "restrictions.json"),
+  // One line per routed session, outside the repo. `fileEnv` moves the log (and its salt, as
+  // `<file>.salt`) so tests never append to the operator's own; `textEnv` set to `1` adds the prompt
+  // text, which is off by default and stays on this machine.
+  decisionLog: {
+    file: path.join(stateHome, "model-router", "decisions.jsonl"),
+    saltFile: path.join(stateHome, "model-router", "fingerprint-salt"),
+    fileEnv: "MODEL_ROUTER_DECISION_LOG",
+    textEnv: "MODEL_ROUTER_LOG_PROMPTS",
+  },
   budgetMs: 5000,
   maxPinnedSessions: 256,
   classifier: typeof classifierName === "string" ? classifierName : "",
@@ -33,7 +42,9 @@ function validateConfig(config: typeof routerConfig): void {
       !Number.isInteger(config.maxOptions) || config.maxOptions < 2 || config.maxOptions > 8 ||
       [config.budgetMs, config.maxPinnedSessions, config.maxState, config.maxDescription, config.maxResponse]
         .some((value) => !Number.isSafeInteger(value) || value < 1) ||
-      !config.classifier || !path.isAbsolute(config.apiKeyFile) || !path.isAbsolute(config.restrictionsFile) || !config.apiKeyEnv) {
+      !config.classifier || !path.isAbsolute(config.apiKeyFile) || !path.isAbsolute(config.restrictionsFile) || !config.apiKeyEnv ||
+      !path.isAbsolute(config.decisionLog.file) || !path.isAbsolute(config.decisionLog.saltFile) ||
+      !config.decisionLog.fileEnv || !config.decisionLog.textEnv) {
     throw new Error("Invalid model router configuration")
   }
 }
