@@ -1,4 +1,9 @@
-# Labelled set and benchmark runner
+# Labelled set, labelling tool and benchmark runner
+
+Three pieces, in the order they are used: `build_sample.py` picks the prompts,
+`label_prompts.py` labels them by hand, and `benchmark_runner.py` scores a
+classifier against the result. `labelling-rubric.md` defines what each label
+means.
 
 `benchmark_runner.py` scores any classifier that speaks the decision server's
 loopback contract (or one of its fakes) against a file of hand-labelled prompts
@@ -30,6 +35,70 @@ One JSON object per line. Exactly these fields; anything else is rejected.
 | `frozen` | bool | `true` for records in the frozen evaluation set; never tune wording against these |
 
 Labels are assigned blind, without seeing any model's guess.
+
+## Sample (JSONL)
+
+`label_prompts.py` reads a *sample*: the prompts to label, which is a labelled
+set with the answers taken out. A record carries `id`, `prompt`, `position`,
+`source` and `self_labelled`, under the same rules as above, and nothing else —
+except that a record we labelled ourselves earlier carries `difficulty` and
+`deliverable` too (both or neither). `frozen` is not a sample field; the tool
+writes it.
+
+A record that arrives with both labels is copied into the output unasked, so
+earlier self-labelled work is kept and flagged rather than re-judged.
+
+`build_sample.py` draws a sample from the collected prompt file:
+
+```sh
+python3 build_sample.py --prompts prompts.clean.jsonl --out sample.jsonl \
+  [--count 100] [--seed 0] [--source collected-2026-12] [--router-cases FILE]
+```
+
+It drops prompts that cannot be labelled on their own: anything over the
+router's 4,000 characters, a shell escape or slash command, a message that is
+mostly a redaction placeholder, a whole-message continuation ("okay continue",
+"do it for me") and anything under 40 characters for a `first` prompt or 60 for
+a `later` one. A `later` message is read without the conversation before it, so
+it needs its own context; labelling a bare "please continue now" produces noise.
+Each drop is reported under one reason.
+
+It then spreads the draw: each project gets slots in proportion to the *square
+root* of how many prompts it contributed, capped at 30% of the draw, and within
+a project the rarest kind of work goes first. Square root rather than
+proportional because the largest project is two fifths of the collection and
+would otherwise crowd the rest out; capped rather than equal because a project
+with a dozen prompts should not be as loud as one with six hundred. The kind of
+work is a keyword guess used only to spread the draw — it is never written out
+and never influences a label. `first` prompts are 60% of the sample, because the
+router only classifies first prompts today.
+
+The same collection, `--count` and `--seed` give the same sample, so the set can
+be grown later without reshuffling what is already labelled.
+
+## Labelling tool
+
+```sh
+python3 label_prompts.py --sample SAMPLE.jsonl --out LABELS.jsonl
+python3 label_prompts.py --out LABELS.jsonl --status --sample SAMPLE.jsonl
+python3 label_prompts.py --out LABELS.jsonl --validate
+python3 label_prompts.py --out LABELS.jsonl --freeze
+```
+
+One prompt at a time, with the router's two questions in the router's own words
+and `labelling-rubric.md` beside them. It shows no classifier's answer, no model
+name and no effort level: a label taken after seeing a guess cannot score that
+guess. The module holds no classifier and makes no network call; it imports this
+runner only for the schema, so what it writes is what the runner reads.
+
+Answers are appended and fsynced one record at a time, so `q` (or a kill) loses
+nothing. Rerunning the same command resumes: saved labels are never re-asked,
+and a line left half-written by a kill is dropped without touching the labels
+before it. `s` skips a prompt that makes no sense without its conversation;
+`b` takes back the last label saved in this run.
+
+`--freeze` marks every saved record `frozen` once the set is final. Freeze it
+before measuring anything against it, and never tune question wording against it.
 
 ## Question file (JSON)
 
@@ -92,3 +161,11 @@ python3 -m unittest discover -s modules/home/common/decision-model-server -v
 The fixture's correct report is hard-coded in `test_benchmark_runner.py`. Tests
 also cover a position-only fake flagged `UNSTABLE`, a perfect oracle, bad input
 rejection and the D3 request and reply shape against a local stub.
+
+`test_label_prompts.py` drives the labelling tool with scripted keystrokes and
+covers resuming after a quit, resuming after a line left half-written, undo and
+skip, the carried self-labelled record, output the runner accepts, the questions
+matching `router-questions.json` word for word, and that nothing a classifier
+would say ever reaches the screen. It also covers the sampler's filter, its
+per-project allocation and its determinism. Every fixture in it is synthetic:
+real prompts and labels live under `~/.local/share/model-router/`, never here.

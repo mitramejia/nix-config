@@ -105,6 +105,15 @@ that it did. Prompts sent to the server are plaintext on loopback.
 Offline tests: `python3 -m unittest discover -s modules/home/common/decision-model-server -v`.
 They mock device availability and failures; they do not prove GPU inference.
 
+## Measuring a classifier
+
+`build_sample.py`, `label_prompts.py` and `benchmark_runner.py` turn "is this
+classifier better?" into a number: pick prompts, label them by hand without
+seeing any guess, then score a classifier against those labels. See
+`labelled-set.md` for the file formats and the commands, and
+`labelling-rubric.md` for what each label means. Prompts and labels stay under
+`~/.local/share/model-router/`, never in this repository.
+
 ## Client contract
 
 For choice requests, clients can send JSON to `POST /v1/systemone` on loopback
