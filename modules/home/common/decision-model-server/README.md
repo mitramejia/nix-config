@@ -111,8 +111,14 @@ in reversed order, and the answer is the per-option mean of both readings.
 Both pinned runtimes, d3-lite and d3.1-nano, take this option. The launcher
 refuses to start with the flag if a snapshot's runtime lacks the option, or if
 the loaded model doesn't report it on. It never ignores the flag silently.
-`GET /health` reports `"permutation_average": true` or `false` so a client or
-the benchmark runner can tell which mode it is talking to.
+`GET /health` reports `"permutation_average": true` or `false`, read from the
+loaded model, so a client or the benchmark runner can tell which mode it is
+talking to.
+
+When pinning a new snapshot, check that its `d3_server.py` still builds the
+health reply in `Decider.health(self, authentication)` reached through
+`SystemOneServer.decider`: the adapter extends that reply on every start,
+whether or not the order check is on, so a renamed method fails startup.
 
 In Home Manager the switch is `private.decisionModelServer.orderCheck`, default
 `false`. When it is `true`, `service.nix` adds the flag to the start wrapper for

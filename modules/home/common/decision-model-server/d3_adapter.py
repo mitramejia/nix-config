@@ -202,7 +202,9 @@ def main(argv=None):
         device = "cpu"
     print(f"D3: serving on {device}; order check {'on' if order_check else 'off'}", file=sys.stderr, flush=True)
     http = server.serve(model, "127.0.0.1", args.port, api_key=api_key)
-    report_order_check(http, order_check)
+    # Report what the loaded model does, not the flag: they agree when the flag is on (checked at load),
+    # and a model that defaults the option off reports False either way.
+    report_order_check(http, bool(getattr(model, "permutation_average", False)))
     print(f"D3: {args.model} listening on 127.0.0.1:{http.server_address[1]}", flush=True)
     try:
         http.serve_forever()
