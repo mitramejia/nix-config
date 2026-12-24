@@ -76,7 +76,11 @@ the draw — it is never written out and never influences a label. `first` promp
 are 60% of the sample, because the router only classifies first prompts today.
 
 The same collection and `--seed` give one fixed draw order, and `--count N`
-takes its first N, so the 30% cap and the 60% share hold at any count. A record's
+takes its first N, so every sample is a prefix of one order and the rules hold
+for any realistic count. The 30% cap has two edges: below four prompts one
+prompt is already over 30%, and when every project with prompts left is at the
+cap (too few projects, or the small ones used up) the cap gives way rather than
+stop the draw short. A record's
 `id` is its project and the first 12 hex digits of the sha256 of its
 whitespace-normalised text (`nix-config-3f2a…`), never its position. Growing the
 set is therefore safe: rebuild with a larger `--count` and the same `--seed`, and
@@ -102,17 +106,23 @@ runner only for the schema, so what it writes is what the runner reads.
 
 Answers are appended and fsynced one record at a time, so `q` (or a kill) loses
 nothing. Rerunning the same command resumes: saved labels are never re-asked,
-and a final line left half-written by a kill (no newline at the end of the file)
-is dropped without touching the labels before it. That is the only repair the
-tool makes. Any other unusable line — damage in the middle of the file, a
-finished line that is not valid JSON, a field set that no longer matches the
-runner's, a duplicate id — stops the tool with the file and line number, exit
+and a kill can leave only two things at the end of the file, both repaired
+without touching the labels before them: a final line cut short (not valid JSON,
+no newline) is dropped, and a final record that is whole but lost its newline
+(a kill between the record and its newline) is kept and the newline added. Those
+are the only repairs the tool makes. Any other unusable line — damage in the
+middle of the file, a finished line that is not valid JSON, a field set that no
+longer matches the runner's, a duplicate id, with or without a trailing newline
+— stops the tool with the file and line number, exit
 code 2, and the file left byte for byte as it was. Fix that line by hand.
 
 One session at a time: a labelling run or `--freeze` holds an exclusive lock on
 `LABELS.jsonl.lock` beside the output, and a second session exits with "already
-open in another session". `--status` takes no lock and never writes; it reports a
-partial last line without dropping it. Label files are created mode 0600.
+open in another session". The lock file stays behind after a session ends, on
+purpose: deleting it could let two sessions lock different files, and an empty
+leftover is harmless. `--status` takes no lock and never writes; it reports a
+partial last line or a final record missing its newline without repairing
+either, and exits 0. Label files are created mode 0600.
 
 `s` skips a prompt that makes no sense without its conversation; `b` takes back
 the last label you gave in this run. With nothing to take back, `b` says so and
@@ -187,7 +197,8 @@ also cover a position-only fake flagged `UNSTABLE`, a perfect oracle, bad input
 rejection and the D3 request and reply shape against a local stub.
 
 `test_label_prompts.py` drives the labelling tool with scripted keystrokes and
-covers resuming after a quit, resuming after a line left half-written, refusing
+covers resuming after a quit, resuming after a line left half-written or a
+final newline lost, refusing
 every other kind of damage without changing the file, a read-only `--status`,
 `--freeze` refusing a file that needs repair, the one-session lock, undo and
 skip, the carried self-labelled record, output the runner accepts, the questions

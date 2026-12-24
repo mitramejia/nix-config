@@ -395,9 +395,13 @@ class DamageIsNeverRepairedByDeletion(unittest.TestCase):
         root, out, before = self.damaged(lambda lines: b"\n".join(lines[:5] + [lines[1], b""]))
         self.assert_refused(root, out, before, line=6)
 
-    def test_a_complete_record_without_its_newline_is_not_dropped(self):
-        root, out, before = self.damaged(lambda lines: b"\n".join(lines[:5]))
-        self.assert_refused(root, out, before, line=5)
+    def test_a_duplicate_id_without_its_newline_is_refused(self):
+        root, out, before = self.damaged(lambda lines: b"\n".join(lines[:5] + [lines[1]]))
+        self.assert_refused(root, out, before, line=6)
+
+    def test_a_whole_but_wrong_record_without_its_newline_is_refused(self):
+        root, out, before = self.damaged(lambda lines: b"\n".join(lines[:5] + [b'{"id": "s-9"}']))
+        self.assert_refused(root, out, before, line=6)
 
     def test_a_future_schema_change_never_empties_the_file(self):
         root, out, before = self.damaged(lambda lines: b"\n".join(lines))
@@ -413,6 +417,59 @@ class DamageIsNeverRepairedByDeletion(unittest.TestCase):
         self.assertEqual(finished.returncode, 2)
         self.assertIn("line 2", finished.stderr)
         self.assertEqual(out.read_bytes(), before)
+
+
+class LostNewline(unittest.TestCase):
+    """A kill between a record and its newline leaves a whole record the next run finishes."""
+
+    def killed_on_newline(self, root: Path) -> tuple[Path, Path, bytes]:
+        sample, out = write_sample(root), root / "labels.jsonl"
+        run(sample, out, ANSWERS["routine-code"] + ANSWERS["hard-answer"] + "q\n")
+        whole = out.read_bytes()
+        self.assertTrue(whole.endswith(b"\n"))
+        out.write_bytes(whole[:-1])
+        return sample, out, whole
+
+    def test_resuming_adds_the_newline_and_loses_no_label(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sample, out, whole = self.killed_on_newline(root)
+            _, printed = run(sample, out, ANSWERS["ordinary-document"])
+            self.assertIn("Added the newline missing after the last saved label", printed)
+            self.assertIn("Resuming: 3 already labelled, 1 to go.", printed)
+            self.assertNotIn(PROMPTS["a-2"], printed, "the record without a newline is not asked again")
+            self.assertEqual(out.read_bytes()[: len(whole)], whole, "the file is otherwise byte-identical")
+            self.assertEqual(len(bench.load_labels(out)), 4)
+
+    def test_quitting_straight_away_still_adds_only_the_newline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sample, out, whole = self.killed_on_newline(root)
+            run(sample, out, "q\n")
+            self.assertEqual(out.read_bytes(), whole)
+
+    def test_status_reports_it_without_touching_the_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sample, out, whole = self.killed_on_newline(root)
+            before = out.read_bytes()
+            printed = io.StringIO()
+            self.assertEqual(tool.main(["--out", str(out), "--sample", str(sample), "--status"], out=printed), 0)
+            self.assertEqual(out.read_bytes(), before)
+            self.assertIn("3 of 4 labelled (1 left)", printed.getvalue())
+            self.assertIn("final record missing its newline (the next labelling run adds it)", printed.getvalue())
+            self.assertNotIn("by hand", printed.getvalue())
+
+    def test_freeze_refuses_until_a_labelling_run_adds_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _, out, _ = self.killed_on_newline(root)
+            before = out.read_bytes()
+            with self.assertRaises(tool.LabellingError) as caught:
+                tool.main(["--out", str(out), "--freeze"], out=io.StringIO())
+            self.assertIn("refusing to freeze", str(caught.exception))
+            self.assertIn("not changed", str(caught.exception))
+            self.assertEqual(out.read_bytes(), before)
 
 
 class ReadOnlyCommands(unittest.TestCase):
@@ -442,6 +499,23 @@ class ReadOnlyCommands(unittest.TestCase):
                 printed = io.StringIO()
                 tool.main(["--out", str(out), "--sample", str(five_sample(root)), "--status"], out=printed)
                 self.assertIn("5 of 7 labelled", printed.getvalue())
+
+    def test_status_mid_append_reports_the_tail_softly(self):
+        # Lock-free, it can catch a session between bytes of one record.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            out = root / "labels.jsonl"
+            whole = five_labels(out)
+            last = whole[whole.rindex(b"\n", 0, -1) + 1:]
+            with tool.Store(out):
+                for cut, expected in ((len(last) // 2, "partial last line"), (len(last) - 1, "missing its newline")):
+                    with self.subTest(cut=cut):
+                        out.write_bytes(whole + last.replace(b'"s-5"', b'"s-6"')[:cut])
+                        printed = io.StringIO()
+                        self.assertEqual(tool.main(["--out", str(out), "--sample", str(five_sample(root)),
+                                                    "--status"], out=printed), 0)
+                        self.assertIn(expected, printed.getvalue())
+                        self.assertNotIn("refusing", printed.getvalue())
 
     def test_freeze_refuses_a_file_that_needs_repair(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -610,11 +684,60 @@ class Sampler(unittest.TestCase):
         self.assertEqual(len(drawn), 90)
         share = Counter(candidate.project for candidate in drawn)
         self.assertLessEqual(max(share.values()) / len(drawn), build_sample.PROJECT_CAP_SHARE)
-        # And at every prefix, so the cap holds whatever --count is asked for.
+        # At every prefix in a realistic range of counts, the share itself is at
+        # most 30%, so the cap holds whatever --count is asked for.
         running: Counter = Counter()
         for drawn_so_far, candidate in enumerate(drawn, start=1):
             running[candidate.project] += 1
             self.assertLessEqual(max(running.values()), build_sample.project_cap(drawn_so_far))
+            if drawn_so_far >= 10:
+                self.assertLessEqual(max(running.values()) / drawn_so_far, build_sample.PROJECT_CAP_SHARE,
+                                     f"over 30% at --count {drawn_so_far}")
+
+    def test_the_cap_gives_way_only_when_no_other_project_can_take_the_slot(self):
+        sizes = {"big": 40, "small": 6, "tiny": 3}
+        drawn = build_sample.draw_order(skewed(sizes), seed=0)
+        self.assertEqual(len(drawn), sum(sizes.values()), "the draw does not stop short")
+        running: Counter = Counter()
+        for drawn_so_far, candidate in enumerate(drawn, start=1):
+            cap = build_sample.project_cap(drawn_so_far)
+            if running[candidate.project] >= cap:
+                # Over the cap: every project with prompts left was already at it.
+                for project, size in sizes.items():
+                    if running[project] < size:
+                        self.assertGreaterEqual(running[project], cap, f"{project} could have taken it")
+            running[candidate.project] += 1
+        self.assertGreater(running["big"] / len(drawn), build_sample.PROJECT_CAP_SHARE)
+
+    def test_an_id_collision_names_both_records_and_the_right_fix(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            collection = self.collection(root)
+            drawn_id = build_sample.Candidate(self.COLLECTION[0]["text"], "first", "one", "build").id
+            cases = root / "cases.json"
+            out = root / "sample.jsonl"
+            argv = ["--prompts", str(collection), "--out", str(out), "--count", "12",
+                    "--source", "synthetic", "--router-cases", str(cases)]
+            case = {"prompt": "A synthetic router case.", "difficulty": "routine", "deliverable": False}
+            for rows, expected in (
+                ([{**case, "id": drawn_id}], "give the router case a different id"),
+                ([{**case, "id": "case-1"}, {**case, "id": "case-1"}], "give the router case a different id"),
+            ):
+                with self.subTest(expected=expected, rows=len(rows)):
+                    cases.write_text(json.dumps(rows), encoding="utf-8")
+                    with self.assertRaises(build_sample.SampleError) as caught:
+                        build_sample.main(argv, report=io.StringIO())
+                    self.assertIn(rows[-1]["id"], str(caught.exception))
+                    self.assertIn(expected, str(caught.exception))
+                    self.assertNotIn("rename", str(caught.exception))
+            # Two drawn prompts can only collide in the truncated hash.
+            with mock.patch.object(build_sample, "ID_HEX", 0):
+                with self.assertRaises(build_sample.SampleError) as caught:
+                    build_sample.main(argv[:-2], report=io.StringIO())
+            message = str(caught.exception)
+            self.assertIn("a synthetic record and a synthetic record share the id", message)
+            self.assertIn("raise ID_HEX", message)
+            self.assertNotIn("router case", message)
 
     def test_the_draw_stops_rather_than_overdrawing(self):
         drawn = build_sample.draw_order(skewed({"a": 3, "b": 3}), seed=0, limit=10)

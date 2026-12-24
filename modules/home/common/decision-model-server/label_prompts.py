@@ -14,8 +14,9 @@ labelled-set schema, so the file it writes is the file the runner reads.
 
 Quit any time with `q`; rerunning the same command resumes where you stopped and
 never re-asks a label you already gave. Each answer is flushed to disk before the
-next prompt appears, and a run interrupted mid-write drops only the partial last
-line. Any other damage to the output stops the tool with the line number and
+next prompt appears. A run interrupted mid-write leaves at most a partial last
+line, which the next run drops, or a whole last record without its newline,
+which the next run finishes. Any other damage to the output stops the tool with the line number and
 leaves the file exactly as it was. One session at a time holds an output file;
 `--status` only reads, and `--freeze` refuses a file that needs repair.
 
@@ -168,19 +169,23 @@ def _saved_record(line: bytes) -> tuple[dict | None, str]:
     return row, ""
 
 
-def read_saved(path: Path) -> tuple[list[dict], int, int]:
+def read_saved(path: Path) -> tuple[list[dict], int, int, bool]:
     """Read labels saved so far, without changing the file.
 
     Returns the complete records, the byte offset just past the last complete
-    one, and the length of a partial last line. Only one kind of damage is
-    recoverable: a run killed mid-write leaves a final line with no newline, and
-    truncating to the offset drops exactly that line. Anything else -- a bad
-    line followed by more lines, a finished line that does not parse, a field set
-    that no longer matches, a duplicate id -- may sit in front of real labels, so
-    it raises instead and the caller refuses to start. Nothing here writes.
+    one, the length of a partial last line, and whether the last record is
+    complete but lacks its newline. Two kinds of damage are recoverable, both
+    left by a run killed mid-write at the end of the file: a final line cut
+    short (not valid JSON), which truncating to the offset drops; and a final
+    record that is whole but lost its newline, which is kept and counted, and
+    which the caller may finish by appending the newline. Anything else -- a
+    bad line followed by more lines, a finished line that does not parse, a
+    field set that no longer matches, a duplicate id, with or without a newline
+    -- may sit in front of real labels, so it raises instead and the caller
+    refuses to start. Nothing here writes.
     """
     if not path.exists():
-        return [], 0, 0
+        return [], 0, 0, False
     raw = path.read_bytes()
     records: list[dict] = []
     seen: set[str] = set()
@@ -191,15 +196,20 @@ def read_saved(path: Path) -> tuple[list[dict], int, int]:
         number += 1
         end = raw.find(b"\n", cursor)
         if end == -1:
-            # No terminator: the last write never finished. A complete record
-            # without its newline was not written by this tool, so do not guess.
-            if _saved_record(raw[cursor:])[0] is not None:
-                raise LabellingError(
-                    f"{path} line {number}: a complete record with no newline after it; "
-                    "refusing to start so no label is lost. The file was not changed. "
-                    "Add the newline by hand, then rerun."
-                )
-            break
+            # No terminator: the last write never finished. A prefix of a record
+            # is never valid JSON, so anything that parses was written whole.
+            tail = raw[cursor:]
+            try:
+                json.loads(tail.decode("utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                break  # cut short mid-write: a partial last line
+            row, problem = _saved_record(tail)
+            if row is None:
+                raise_damaged(path, number, f"{problem}, with no newline after it")
+            if row["id"] in seen:
+                raise_damaged(path, number, f"duplicate id {row['id']}, with no newline after it")
+            records.append(row)
+            return records, len(raw), 0, True
         line = raw[cursor:end]
         cursor = end + 1
         if not line.strip():
@@ -213,7 +223,7 @@ def read_saved(path: Path) -> tuple[list[dict], int, int]:
         seen.add(row["id"])
         records.append(row)
         offset = cursor
-    return records, offset, len(raw) - offset
+    return records, offset, len(raw) - offset, False
 
 
 def raise_damaged(path: Path, number: int, problem: str) -> None:
@@ -263,18 +273,20 @@ class Store:
 
     Opening one takes the session lock and reads the file without changing it.
     The only write that is not an append or an undo is `repair`, which drops a
-    partial last line and nothing else.
+    partial last line or adds the newline a whole last record lost, and nothing
+    else.
     """
 
     def __init__(self, path: Path) -> None:
         self.path = path
         self._lock: int | None = acquire_lock(path)
         try:
-            self.records, offset, self.partial = read_saved(path)
+            self.records, offset, self.partial, self.unterminated = read_saved(path)
         except BaseException:
             self.close()
             raise
         self.discarded = 0
+        self.added_newline = False
         self._offsets = [offset]
 
     def close(self) -> None:
@@ -289,7 +301,19 @@ class Store:
         self.close()
 
     def repair(self) -> None:
-        """Drop the partial last line, so the next append starts on a clean line."""
+        """Make the next append start on a clean line.
+
+        Finishes a whole last record that lost its newline by appending the
+        newline, or drops a partial last line. Only ever called under the lock.
+        """
+        if self.unterminated:
+            with self.path.open("ab") as handle:
+                handle.write(b"\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            self._offsets = [self._offsets[0] + 1]
+            self.unterminated, self.added_newline = False, True
+            return
         if not self.partial:
             return
         with self.path.open("r+b") as handle:
@@ -311,8 +335,8 @@ class Store:
         return {row["id"] for row in self.records}
 
     def append(self, row: dict) -> None:
-        if self.partial:
-            raise LabellingError(f"{self.path.name}: repair the partial last line before appending")
+        if self.partial or self.unterminated:
+            raise LabellingError(f"{self.path.name}: repair the last line before appending")
         if row["id"] in self.ids:
             raise LabellingError(f"{row['id']} is already saved")
         descriptor = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
@@ -474,6 +498,8 @@ def run(
     pending = [record for record in sample if record.id not in saved]
     if store.discarded:
         out.write(f"Dropped {store.discarded} unusable bytes at the end of {store.path.name}.\n")
+    if store.added_newline:
+        out.write(f"Added the newline missing after the last saved label in {store.path.name}.\n")
     if store.records:
         out.write(f"Resuming: {len(store.records)} already labelled, {len(pending)} to go.\n")
     render_rubric(out, rubric)
@@ -502,10 +528,9 @@ def run(
             index += 1
             continue
         except Undo:
+            # `ask` raises Undo only when there is something to undo.
             undone = store.undo()
-            if undone is None:
-                out.write("  Nothing to undo.\n")
-                continue
+            assert undone is not None
             # Ask the undone record again before this one.
             pending.insert(index, next(item for item in sample if item.id == undone["id"]))
             out.write(f"  Took back {undone['id']}.\n")
@@ -531,6 +556,11 @@ def freeze(store: Store, out: TextIO) -> int:
             f"{store.path} ends in a partial line ({store.partial} bytes); refusing to freeze. "
             "The file was not changed. Run the labelling command once to drop it, then freeze."
         )
+    if store.unterminated:
+        raise LabellingError(
+            f"{store.path}: the final record is missing its newline; refusing to freeze. "
+            "The file was not changed. Run the labelling command once to add it, then freeze."
+        )
     if not store.records:
         raise LabellingError(f"{store.path.name}: nothing to freeze")
     rows = [dict(row, frozen=True) for row in store.records]
@@ -553,8 +583,13 @@ def freeze(store: Store, out: TextIO) -> int:
 
 
 def status(sample: list[SampleRecord], path: Path, out: TextIO) -> int:
-    """Report progress strictly read-only: no lock, no repair, no write."""
-    records, _, partial = read_saved(path)
+    """Report progress strictly read-only: no lock, no repair, no write.
+
+    Without the lock it may read the file while a session is mid-append, so a
+    tail a kill would also leave (a partial line, or a whole record not yet
+    followed by its newline) is reported softly, not refused.
+    """
+    records, _, partial, unterminated = read_saved(path)
     check_subset(path, records, sample)
     left = (record for record in sample if record.id not in {row["id"] for row in records})
     out.write(f"{summarise(records, path, len(sample), left)}\n")
@@ -562,6 +597,8 @@ def status(sample: list[SampleRecord], path: Path, out: TextIO) -> int:
         out.write(
             f"  partial last line: {partial} bytes (left as it is; the next labelling run drops it)\n"
         )
+    if unterminated:
+        out.write("  final record missing its newline (the next labelling run adds it)\n")
     return 0
 
 

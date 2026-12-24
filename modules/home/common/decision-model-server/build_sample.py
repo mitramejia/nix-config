@@ -79,8 +79,11 @@ CONTINUATION = re.compile(
 FIRST_SHARE = 0.6
 # No single project may take more than this share of the drawn prompts, `first`
 # and `later` together, so nix-config (half the collection) cannot crowd
-# everything else out. Held at every prefix of the draw order, so it holds for
-# any --count.
+# everything else out. Checked at every prefix of the draw order, so a sample of
+# any realistic --count respects it. Two exceptions: below four prompts one
+# prompt is already over 30% (the cap never drops below one), and when every
+# project with prompts left is at the cap (too few projects, or the small ones
+# used up) the cap gives way rather than stop short.
 PROJECT_CAP_SHARE = 0.3
 
 # Why a prompt was dropped, in the order the reasons are tried, so each drop is
@@ -254,8 +257,10 @@ def draw_order(
       largest project two fifths of the sample; equal would make a project with a
       dozen prompts as loud as one with six hundred;
     - no project may pass PROJECT_CAP_SHARE of the prompts drawn so far, firsts
-      and laters counted together. Only when every project with prompts left is
-      at the cap (a collection with too few projects) does the cap give way.
+      and laters counted together, though the cap is never below one prompt (so
+      the first three draws are over 30% by arithmetic). Only when every project
+      with prompts left is at the cap (too few projects, or the smaller ones
+      used up) does the cap give way.
 
     Every rule reads only what has been drawn so far, so the order does not
     depend on how many prompts are wanted.
@@ -336,6 +341,23 @@ def load_router_cases(path: Path) -> list[dict]:
     return records
 
 
+def check_unique_ids(records: Sequence[dict]) -> None:
+    """Refuse two records with one id, naming both and what to change."""
+    seen: dict[str, dict] = {}
+    for record in records:
+        earlier = seen.setdefault(record["id"], record)
+        if earlier is record:
+            continue
+        pair = f"a {earlier['source']} record and a {record['source']} record share the id {record['id']}"
+        if earlier["self_labelled"] or record["self_labelled"]:
+            advice = "give the router case a different id in --router-cases"
+        else:
+            # Normalised duplicates are dropped on reading, so two drawn prompts
+            # can only meet here through a collision in the truncated hash.
+            advice = f"two different prompts collide in {ID_HEX} hex digits; raise ID_HEX (this changes every drawn id)"
+        raise SampleError(f"{pair}; {advice}")
+
+
 def build(
     collection: Path,
     out: Path,
@@ -372,9 +394,7 @@ def build(
                 "self_labelled": False,
             }
         )
-    ids = [record["id"] for record in records]
-    if len(set(ids)) != len(ids):
-        raise SampleError("two records share an id; rename a router case")
+    check_unique_ids(records)
     # One deterministic labelling order, so projects and kinds interleave rather
     # than arriving in blocks. Keyed on the id, so growing the sample slots the
     # new records in among the old ones without reordering the old ones.
