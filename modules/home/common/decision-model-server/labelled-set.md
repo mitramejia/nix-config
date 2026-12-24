@@ -58,23 +58,32 @@ python3 build_sample.py --prompts prompts.clean.jsonl --out sample.jsonl \
 It drops prompts that cannot be labelled on their own: anything over the
 router's 4,000 characters, a shell escape or slash command, a message that is
 mostly a redaction placeholder, a whole-message continuation ("okay continue",
-"do it for me") and anything under 40 characters for a `first` prompt or 60 for
-a `later` one. A `later` message is read without the conversation before it, so
-it needs its own context; labelling a bare "please continue now" produces noise.
-Each drop is reported under one reason.
+"do it for me") and anything under 12 characters for a `first` prompt or 60 for
+a `later` one. The `first` floor is low on purpose: some of the hardest tasks are
+the shortest ("fix the race in the token cache"), and the stop-list catches the
+noise. A `later` message is read without the conversation before it, so it needs
+its own context; labelling a bare "please continue now" produces noise. Each drop
+is reported under one reason.
 
-It then spreads the draw: each project gets slots in proportion to the *square
-root* of how many prompts it contributed, capped at 30% of the draw, and within
-a project the rarest kind of work goes first. Square root rather than
-proportional because the largest project is two fifths of the collection and
-would otherwise crowd the rest out; capped rather than equal because a project
-with a dozen prompts should not be as loud as one with six hundred. The kind of
-work is a keyword guess used only to spread the draw — it is never written out
-and never influences a label. `first` prompts are 60% of the sample, because the
-router only classifies first prompts today.
+It then spreads the draw: projects take turns in proportion to the *square root*
+of how many prompts they contributed, no project holds more than 30% of the
+drawn prompts (`first` and `later` counted together), and within a project the
+rarest kind of work goes first. Square root rather than proportional because the
+largest project is two fifths of the collection and would otherwise crowd the
+rest out; not equal because a project with a dozen prompts should not be as loud
+as one with six hundred. The kind of work is a keyword guess used only to spread
+the draw — it is never written out and never influences a label. `first` prompts
+are 60% of the sample, because the router only classifies first prompts today.
 
-The same collection, `--count` and `--seed` give the same sample, so the set can
-be grown later without reshuffling what is already labelled.
+The same collection and `--seed` give one fixed draw order, and `--count N`
+takes its first N, so the 30% cap and the 60% share hold at any count. A record's
+`id` is its project and the first 12 hex digits of the sha256 of its
+whitespace-normalised text (`nix-config-3f2a…`), never its position. Growing the
+set is therefore safe: rebuild with a larger `--count` and the same `--seed`, and
+the new sample keeps every old record with the same id, in the same relative
+order. The labelling tool accepts a labels file whose ids are a subset of the
+sample, so labelling resumes where it stopped. Changing the collection itself
+changes the draw.
 
 ## Labelling tool
 
@@ -93,12 +102,27 @@ runner only for the schema, so what it writes is what the runner reads.
 
 Answers are appended and fsynced one record at a time, so `q` (or a kill) loses
 nothing. Rerunning the same command resumes: saved labels are never re-asked,
-and a line left half-written by a kill is dropped without touching the labels
-before it. `s` skips a prompt that makes no sense without its conversation;
-`b` takes back the last label saved in this run.
+and a final line left half-written by a kill (no newline at the end of the file)
+is dropped without touching the labels before it. That is the only repair the
+tool makes. Any other unusable line — damage in the middle of the file, a
+finished line that is not valid JSON, a field set that no longer matches the
+runner's, a duplicate id — stops the tool with the file and line number, exit
+code 2, and the file left byte for byte as it was. Fix that line by hand.
 
-`--freeze` marks every saved record `frozen` once the set is final. Freeze it
-before measuring anything against it, and never tune question wording against it.
+One session at a time: a labelling run or `--freeze` holds an exclusive lock on
+`LABELS.jsonl.lock` beside the output, and a second session exits with "already
+open in another session". `--status` takes no lock and never writes; it reports a
+partial last line without dropping it. Label files are created mode 0600.
+
+`s` skips a prompt that makes no sense without its conversation; `b` takes back
+the last label you gave in this run. With nothing to take back, `b` says so and
+asks the same question again, keeping any answer already given. Self-labelled
+records are carried before the first prompt and cannot be taken back.
+
+`--freeze` marks every saved record `frozen` once the set is final, rewriting the
+file atomically (temporary file, fsync, rename, directory fsync). It refuses a
+file that needs any repair. Freeze it before measuring anything against it, and
+never tune question wording against it.
 
 ## Question file (JSON)
 
@@ -163,9 +187,12 @@ also cover a position-only fake flagged `UNSTABLE`, a perfect oracle, bad input
 rejection and the D3 request and reply shape against a local stub.
 
 `test_label_prompts.py` drives the labelling tool with scripted keystrokes and
-covers resuming after a quit, resuming after a line left half-written, undo and
+covers resuming after a quit, resuming after a line left half-written, refusing
+every other kind of damage without changing the file, a read-only `--status`,
+`--freeze` refusing a file that needs repair, the one-session lock, undo and
 skip, the carried self-labelled record, output the runner accepts, the questions
 matching `router-questions.json` word for word, and that nothing a classifier
 would say ever reaches the screen. It also covers the sampler's filter, its
-per-project allocation and its determinism. Every fixture in it is synthetic:
+spread and shared project cap, stable ids, a grown sample being a superset that
+labelling resumes against, and its determinism. Every fixture in it is synthetic:
 real prompts and labels live under `~/.local/share/model-router/`, never here.

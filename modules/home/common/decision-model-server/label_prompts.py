@@ -14,7 +14,10 @@ labelled-set schema, so the file it writes is the file the runner reads.
 
 Quit any time with `q`; rerunning the same command resumes where you stopped and
 never re-asks a label you already gave. Each answer is flushed to disk before the
-next prompt appears, and a run interrupted mid-write drops only the partial line.
+next prompt appears, and a run interrupted mid-write drops only the partial last
+line. Any other damage to the output stops the tool with the line number and
+leaves the file exactly as it was. One session at a time holds an output file;
+`--status` only reads, and `--freeze` refuses a file that needs repair.
 
 Sample records (JSONL) carry the labelled-set fields minus the labels:
 `id`, `prompt`, `position`, `source`, `self_labelled`, and optionally
@@ -28,6 +31,7 @@ Real prompts and labels live outside this repository, under
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import os
 import sys
@@ -151,13 +155,29 @@ def load_sample(path: Path) -> list[SampleRecord]:
     return records
 
 
+def _saved_record(line: bytes) -> tuple[dict | None, str]:
+    """Parse one saved line: the record, or None and why it is unusable."""
+    try:
+        row = json.loads(line.decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None, "not valid JSON"
+    if not isinstance(row, dict) or set(row) != set(bench.LABEL_FIELDS):
+        return None, f"a record must have exactly the fields {', '.join(bench.LABEL_FIELDS)}"
+    if not isinstance(row["id"], str) or not row["id"].strip():
+        return None, "id must be a non-empty string"
+    return row, ""
+
+
 def read_saved(path: Path) -> tuple[list[dict], int, int]:
-    """Read labels saved so far.
+    """Read labels saved so far, without changing the file.
 
     Returns the complete records, the byte offset just past the last complete
-    one, and how many trailing bytes were unusable. A run killed mid-write leaves
-    a partial last line; truncating to the offset drops exactly that line and
-    keeps every label before it.
+    one, and the length of a partial last line. Only one kind of damage is
+    recoverable: a run killed mid-write leaves a final line with no newline, and
+    truncating to the offset drops exactly that line. Anything else -- a bad
+    line followed by more lines, a finished line that does not parse, a field set
+    that no longer matches, a duplicate id -- may sit in front of real labels, so
+    it raises instead and the caller refuses to start. Nothing here writes.
     """
     if not path.exists():
         return [], 0, 0
@@ -166,27 +186,60 @@ def read_saved(path: Path) -> tuple[list[dict], int, int]:
     seen: set[str] = set()
     offset = 0
     cursor = 0
+    number = 0
     while cursor < len(raw):
+        number += 1
         end = raw.find(b"\n", cursor)
         if end == -1:
-            break  # no terminator: the line was never finished
+            # No terminator: the last write never finished. A complete record
+            # without its newline was not written by this tool, so do not guess.
+            if _saved_record(raw[cursor:])[0] is not None:
+                raise LabellingError(
+                    f"{path} line {number}: a complete record with no newline after it; "
+                    "refusing to start so no label is lost. The file was not changed. "
+                    "Add the newline by hand, then rerun."
+                )
+            break
         line = raw[cursor:end]
         cursor = end + 1
         if not line.strip():
             offset = cursor
             continue
-        try:
-            row = json.loads(line.decode("utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            break
-        if not isinstance(row, dict) or set(row) != set(bench.LABEL_FIELDS):
-            break
-        if row.get("id") in seen:
-            break
+        row, problem = _saved_record(line)
+        if row is None:
+            raise_damaged(path, number, problem)
+        if row["id"] in seen:
+            raise_damaged(path, number, f"duplicate id {row['id']}")
         seen.add(row["id"])
         records.append(row)
         offset = cursor
     return records, offset, len(raw) - offset
+
+
+def raise_damaged(path: Path, number: int, problem: str) -> None:
+    raise LabellingError(
+        f"{path} line {number}: {problem}; refusing to start so no label is lost. "
+        "The file was not changed. Fix or move that line by hand, then rerun."
+    )
+
+
+def acquire_lock(path: Path) -> int:
+    """Hold an exclusive lock on a sibling `.lock` file for as long as the fd is open.
+
+    A sibling rather than the output itself, because `--freeze` replaces the
+    output file and a lock on the old inode would no longer exclude anyone.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = path.with_name(path.name + ".lock")
+    descriptor = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(descriptor)
+        raise LabellingError(
+            f"{path} is already open in another session (lock {lock.name}); quit that one first"
+        ) from None
+    return descriptor
 
 
 def complete(record: SampleRecord, difficulty: str, deliverable: bool) -> dict:
@@ -206,26 +259,64 @@ def complete(record: SampleRecord, difficulty: str, deliverable: bool) -> dict:
 
 
 class Store:
-    """Append-only JSONL, durable per record, with an undo that truncates."""
+    """Append-only JSONL, durable per record, with an undo that truncates.
+
+    Opening one takes the session lock and reads the file without changing it.
+    The only write that is not an append or an undo is `repair`, which drops a
+    partial last line and nothing else.
+    """
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        self.records, offset, self.discarded = read_saved(path)
+        self._lock: int | None = acquire_lock(path)
+        try:
+            self.records, offset, self.partial = read_saved(path)
+        except BaseException:
+            self.close()
+            raise
+        self.discarded = 0
         self._offsets = [offset]
-        if self.discarded:
-            # Drop the partial tail now, so the next append starts on a clean line.
-            with path.open("r+b") as handle:
-                handle.truncate(offset)
+
+    def close(self) -> None:
+        if self._lock is not None:
+            os.close(self._lock)  # closing the descriptor releases the flock
+            self._lock = None
+
+    def __enter__(self) -> "Store":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def repair(self) -> None:
+        """Drop the partial last line, so the next append starts on a clean line."""
+        if not self.partial:
+            return
+        with self.path.open("r+b") as handle:
+            handle.truncate(self._offsets[0])
+            handle.flush()
+            os.fsync(handle.fileno())
+        self.discarded, self.partial = self.partial, 0
+
+    def mark_undo_floor(self) -> None:
+        """Make everything saved so far permanent for `undo`."""
+        self._offsets = self._offsets[-1:]
+
+    @property
+    def can_undo(self) -> bool:
+        return len(self._offsets) > 1
 
     @property
     def ids(self) -> set[str]:
         return {row["id"] for row in self.records}
 
     def append(self, row: dict) -> None:
+        if self.partial:
+            raise LabellingError(f"{self.path.name}: repair the partial last line before appending")
         if row["id"] in self.ids:
             raise LabellingError(f"{row['id']} is already saved")
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a", encoding="utf-8") as handle:
+        descriptor = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(descriptor, "a", encoding="utf-8") as handle:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
             handle.flush()
             os.fsync(handle.fileno())
@@ -233,8 +324,8 @@ class Store:
         self.records.append(row)
 
     def undo(self) -> dict | None:
-        """Remove the last saved record and return it."""
-        if len(self._offsets) < 2:
+        """Remove the last record saved since the undo floor and return it."""
+        if not self.can_undo:
             return None
         self._offsets.pop()
         with self.path.open("r+b") as handle:
@@ -313,6 +404,7 @@ def ask(
     question: str,
     options: Sequence[tuple[object, str]],
     rubric: Path | None,
+    can_undo: Callable[[], bool] = lambda: True,
 ) -> object:
     """Ask one question until it is answered, skipped, undone or quit."""
     render_question(out, question, options)
@@ -324,6 +416,10 @@ def ask(
         if answer == "q":
             raise Quit
         if answer == "b":
+            if not can_undo():
+                # Keep whatever this prompt already has; ask the same question again.
+                out.write("  Nothing to undo.\n")
+                continue
             raise Undo
         if answer == "s":
             raise Skip
@@ -346,19 +442,24 @@ def reader(stream: TextIO, out: TextIO) -> Callable[[str], str]:
     return read
 
 
-def summarise(store: Store, total: int, pending: Iterable[SampleRecord]) -> str:
+def summarise(records: Sequence[dict], path: Path, total: int, pending: Iterable[SampleRecord]) -> str:
+    """Progress, with the blind labels tallied apart from the carried self-labelled ones."""
+    own = [row for row in records if not row["self_labelled"]]
+    carried = len(records) - len(own)
     counts: dict[str, int] = {}
-    for row in store.records:
+    for row in own:
         counts[row["difficulty"]] = counts.get(row["difficulty"], 0) + 1
-    documents = sum(1 for row in store.records if row["deliverable"])
-    frozen = sum(1 for row in store.records if row["frozen"])
+    documents = sum(1 for row in own if row["deliverable"])
+    frozen = sum(1 for row in records if row["frozen"])
     spread = ", ".join(f"{name} {counts.get(name, 0)}" for name in bench.DIFFICULTY)
     return (
-        f"{len(store.records)} of {total} labelled ({len(list(pending))} left)\n"
-        f"  difficulty: {spread}\n"
-        f"  document deliverable: {documents}\n"
+        f"{len(records)} of {total} labelled ({len(list(pending))} left)\n"
+        f"  labelled by you: {len(own)}\n"
+        f"    difficulty: {spread}\n"
+        f"    document deliverable: {documents}\n"
+        f"  carried self-labelled: {carried}\n"
         f"  frozen: {frozen}\n"
-        f"  file: {store.path}"
+        f"  file: {path}"
     )
 
 
@@ -377,20 +478,23 @@ def run(
         out.write(f"Resuming: {len(store.records)} already labelled, {len(pending)} to go.\n")
     render_rubric(out, rubric)
 
+    # Our own earlier labels: kept as they are, flagged, never re-asked. Carried
+    # up front and below the undo floor, so `b` only ever takes back a label the
+    # labeller gave in this run.
     carried = 0
+    for record in [record for record in pending if record.prelabelled]:
+        store.append(complete(record, record.difficulty, record.deliverable))
+        carried += 1
+    pending = [record for record in pending if not record.prelabelled]
+    store.mark_undo_floor()
+
     index = 0
     while index < len(pending):
         record = pending[index]
-        if record.prelabelled:
-            # Our own earlier label: kept as it is, flagged, never re-asked.
-            store.append(complete(record, record.difficulty, record.deliverable))
-            carried += 1
-            index += 1
-            continue
         render_prompt(out, record, len(store.records), len(sample))
         try:
-            difficulty = ask(out, read, DIFFICULTY_QUESTION, DIFFICULTY_OPTIONS, rubric)
-            deliverable = ask(out, read, DELIVERABLE_QUESTION, DELIVERABLE_OPTIONS, rubric)
+            difficulty = ask(out, read, DIFFICULTY_QUESTION, DIFFICULTY_OPTIONS, rubric, lambda: store.can_undo)
+            deliverable = ask(out, read, DELIVERABLE_QUESTION, DELIVERABLE_OPTIONS, rubric, lambda: store.can_undo)
         except Quit:
             break
         except Skip:
@@ -411,24 +515,64 @@ def run(
 
     if carried:
         out.write(f"\nCarried {carried} record(s) we had labelled ourselves, unasked.\n")
-    out.write(f"\n{summarise(store, len(sample), (record for record in sample if record.id not in store.ids))}\n")
+    left = (record for record in sample if record.id not in store.ids)
+    out.write(f"\n{summarise(store.records, store.path, len(sample), left)}\n")
     return 0
 
 
 def freeze(store: Store, out: TextIO) -> int:
-    """Mark every saved record frozen, by rewriting the file atomically."""
+    """Mark every saved record frozen, by rewriting the file atomically.
+
+    Refuses a file that needs any repair: freezing is the last step, and it
+    should never be the step that silently drops something.
+    """
+    if store.partial:
+        raise LabellingError(
+            f"{store.path} ends in a partial line ({store.partial} bytes); refusing to freeze. "
+            "The file was not changed. Run the labelling command once to drop it, then freeze."
+        )
     if not store.records:
         raise LabellingError(f"{store.path.name}: nothing to freeze")
     rows = [dict(row, frozen=True) for row in store.records]
-    temporary = store.path.with_suffix(store.path.suffix + ".tmp")
-    with temporary.open("w", encoding="utf-8") as handle:
+    temporary = store.path.with_name(store.path.name + ".tmp")
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         for row in rows:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
         handle.flush()
         os.fsync(handle.fileno())
     temporary.replace(store.path)
+    # Make the rename itself durable, not only the new file's contents.
+    directory = os.open(store.path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
     out.write(f"Froze {len(rows)} record(s) in {store.path}.\n")
     return 0
+
+
+def status(sample: list[SampleRecord], path: Path, out: TextIO) -> int:
+    """Report progress strictly read-only: no lock, no repair, no write."""
+    records, _, partial = read_saved(path)
+    check_subset(path, records, sample)
+    left = (record for record in sample if record.id not in {row["id"] for row in records})
+    out.write(f"{summarise(records, path, len(sample), left)}\n")
+    if partial:
+        out.write(
+            f"  partial last line: {partial} bytes (left as it is; the next labelling run drops it)\n"
+        )
+    return 0
+
+
+def check_subset(path: Path, records: Sequence[dict], sample: Sequence[SampleRecord]) -> None:
+    """Saved labels must all belong to this sample; a grown sample is a superset."""
+    unknown = {row["id"] for row in records} - {record.id for record in sample}
+    if unknown:
+        raise LabellingError(
+            f"{path.name} holds {len(unknown)} record(s) this sample does not: "
+            f"{', '.join(sorted(unknown)[:3])}"
+        )
 
 
 def validate(path: Path, out: TextIO) -> int:
@@ -465,23 +609,20 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None, stdin: Te
     if args.validate:
         return validate(args.out, out)
     if args.freeze:
-        return freeze(Store(args.out), out)
+        with Store(args.out) as store:
+            return freeze(store, out)
     if args.sample is None:
         raise LabellingError("--sample is required unless you pass --validate or --freeze")
 
     sample = load_sample(args.sample)
-    store = Store(args.out)
-    unknown = store.ids - {record.id for record in sample}
-    if unknown:
-        raise LabellingError(
-            f"{args.out.name} holds {len(unknown)} record(s) this sample does not: "
-            f"{', '.join(sorted(unknown)[:3])}"
-        )
     if args.status:
-        out.write(f"{summarise(store, len(sample), (r for r in sample if r.id not in store.ids))}\n")
-        return 0
+        return status(sample, args.out, out)
     rubric = args.rubric if args.rubric is not None else Path(__file__).with_name("labelling-rubric.md")
-    return run(sample, store, out, reader(stdin, out), rubric if rubric.exists() else None)
+    with Store(args.out) as store:
+        # Check before repairing, so a wrong --out is refused untouched.
+        check_subset(args.out, store.records, sample)
+        store.repair()
+        return run(sample, store, out, reader(stdin, out), rubric if rubric.exists() else None)
 
 
 if __name__ == "__main__":

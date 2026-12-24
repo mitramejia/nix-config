@@ -1,8 +1,14 @@
 import io
 import json
+import os
+import stat
+import subprocess
+import sys
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
+from unittest import mock
 
 import benchmark_runner as bench
 import build_sample
@@ -46,6 +52,61 @@ def run(sample: Path, out: Path, keys: str, rubric: Path | None = None):
 
 def saved(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def five_labels(path: Path) -> bytes:
+    """Write five finished synthetic labels and return the file's bytes."""
+    rows = [
+        {"id": f"s-{number}", "prompt": f"Synthetic task number {number}.", "difficulty": "routine",
+         "deliverable": False, "position": "first", "source": "synthetic", "self_labelled": False,
+         "frozen": False}
+        for number in range(1, 6)
+    ]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    return path.read_bytes()
+
+
+def five_sample(directory: Path) -> Path:
+    return write_sample(directory, [
+        {"id": f"s-{number}", "prompt": f"Synthetic task number {number}.", "position": "first",
+         "source": "synthetic", "self_labelled": False}
+        for number in range(1, 8)
+    ])
+
+
+TEMPLATES = (
+    "Implement synthetic feature {n} in the {p} module and cover it with tests",
+    "Why does synthetic job {n} in {p} fail with a timeout on every second run",
+    "Review the synthetic diff {n} for {p} and list anything that would break",
+    "Write the synthetic README section {n} that explains how {p} is configured",
+)
+
+
+def skewed(sizes: dict[str, int]) -> list:
+    """Synthetic candidates: per project, half first and half later, varied kinds."""
+    candidates = []
+    for project, size in sizes.items():
+        for number in range(size):
+            text = TEMPLATES[number % len(TEMPLATES)].format(n=number, p=project)
+            position = "first" if number % 2 == 0 else "later"
+            candidates.append(build_sample.Candidate(text, position, project, build_sample.kind_of(text)))
+    return candidates
+
+
+def grow_fixture(directory: Path) -> tuple[Path, Path]:
+    """A synthetic collection big enough for a 100 and a 120 sample, and one router case."""
+    sizes = {"big": 240, "middling": 80} | {f"other-{number}": 20 for number in range(5)}
+    collection = directory / "prompts.clean.jsonl"
+    collection.write_text("".join(
+        json.dumps({"text": candidate.text, "position": candidate.position,
+                    "project": f"/home/USER/{candidate.project}"}) + "\n"
+        for candidate in skewed(sizes)
+    ), encoding="utf-8")
+    cases = directory / "cases.json"
+    cases.write_text(json.dumps([
+        {"id": "case-1", "prompt": "A synthetic router case.", "difficulty": "ordinary", "deliverable": False},
+    ]), encoding="utf-8")
+    return collection, cases
 
 
 class OutputFormat(unittest.TestCase):
@@ -189,9 +250,11 @@ class Resume(unittest.TestCase):
             whole = out.read_bytes()
             intact = whole[: whole.rindex(b"\n", 0, -1) + 1]
             out.write_bytes(intact + whole[-20:-10])
-            store = tool.Store(out)
-            self.assertEqual(len(store.records), 2)
-            self.assertGreater(store.discarded, 0)
+            with tool.Store(out) as store:
+                self.assertEqual(len(store.records), 2)
+                self.assertEqual(out.read_bytes(), intact + whole[-20:-10], "opening alone never writes")
+                store.repair()
+                self.assertGreater(store.discarded, 0)
             self.assertEqual(out.read_bytes(), intact)
 
     def test_a_truncated_last_line_with_no_newline_is_dropped(self):
@@ -200,8 +263,9 @@ class Resume(unittest.TestCase):
             out = root / "labels.jsonl"
             good = json.dumps(tool.complete(tool.load_sample(write_sample(root))[0], "routine", False))
             out.write_text(good + "\n" + good[:30], encoding="utf-8")
-            store = tool.Store(out)
-            self.assertEqual(len(store.records), 1)
+            with tool.Store(out) as store:
+                self.assertEqual(len(store.records), 1)
+                store.repair()
             self.assertEqual(out.read_text(encoding="utf-8"), good + "\n")
 
     def test_undo_takes_back_the_last_label_and_asks_again(self):
@@ -293,6 +357,177 @@ class Commands(unittest.TestCase):
                     self.assertIn(message, str(caught.exception))
 
 
+class DamageIsNeverRepairedByDeletion(unittest.TestCase):
+    """Only a partial final line is ever dropped; any other damage stops the tool untouched."""
+
+    def damaged(self, mutate):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        out = root / "labels.jsonl"
+        five_labels(out)
+        lines = out.read_bytes().split(b"\n")
+        out.write_bytes(mutate(lines))
+        return root, out, out.read_bytes()
+
+    def assert_refused(self, root: Path, out: Path, before: bytes, line: int):
+        sample = five_sample(root)
+        for argv in (["--sample", str(sample)], ["--sample", str(sample), "--status"], ["--freeze"]):
+            with self.subTest(argv=argv[-1]):
+                with self.assertRaises(tool.LabellingError) as caught:
+                    tool.main(argv + ["--out", str(out)], out=io.StringIO(), stdin=io.StringIO("1\n1\n"))
+                message = str(caught.exception)
+                self.assertIn(str(out), message)
+                self.assertIn(f"line {line}", message)
+                self.assertIn("not changed", message)
+                self.assertEqual(out.read_bytes(), before, "the file must be byte-identical")
+
+    def test_mid_file_damage_keeps_every_label_after_it(self):
+        root, out, before = self.damaged(lambda lines: b"\n".join([lines[0], lines[1][:25]] + lines[2:]))
+        self.assert_refused(root, out, before, line=2)
+        self.assertEqual(len(before.splitlines()), 5, "all five lines still there")
+
+    def test_bad_json_on_a_finished_last_line_is_refused(self):
+        root, out, before = self.damaged(lambda lines: b"\n".join(lines[:4] + [b"{not json", b""]))
+        self.assert_refused(root, out, before, line=5)
+
+    def test_a_duplicate_id_is_refused(self):
+        root, out, before = self.damaged(lambda lines: b"\n".join(lines[:5] + [lines[1], b""]))
+        self.assert_refused(root, out, before, line=6)
+
+    def test_a_complete_record_without_its_newline_is_not_dropped(self):
+        root, out, before = self.damaged(lambda lines: b"\n".join(lines[:5]))
+        self.assert_refused(root, out, before, line=5)
+
+    def test_a_future_schema_change_never_empties_the_file(self):
+        root, out, before = self.damaged(lambda lines: b"\n".join(lines))
+        with mock.patch.dict(bench.LABEL_FIELDS, {"reviewer": str}):
+            self.assert_refused(root, out, before, line=1)
+
+    def test_the_command_exits_non_zero_and_names_the_line(self):
+        root, out, before = self.damaged(lambda lines: b"\n".join([lines[0], lines[1][:25]] + lines[2:]))
+        finished = subprocess.run(
+            [sys.executable, "-B", str(Path(tool.__file__)), "--sample", str(five_sample(root)), "--out", str(out)],
+            input="q\n", capture_output=True, text=True, cwd=Path(tool.__file__).parent,
+        )
+        self.assertEqual(finished.returncode, 2)
+        self.assertIn("line 2", finished.stderr)
+        self.assertEqual(out.read_bytes(), before)
+
+
+class ReadOnlyCommands(unittest.TestCase):
+    def partial(self, root: Path) -> tuple[Path, bytes]:
+        out = root / "labels.jsonl"
+        whole = five_labels(out)
+        out.write_bytes(whole + whole[:30])  # a kill mid-write
+        return out, out.read_bytes()
+
+    def test_status_leaves_a_partial_tail_alone(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            out, before = self.partial(root)
+            printed = io.StringIO()
+            self.assertEqual(tool.main(["--out", str(out), "--sample", str(five_sample(root)), "--status"],
+                                       out=printed), 0)
+            self.assertEqual(out.read_bytes(), before)
+            self.assertIn("5 of 7 labelled (2 left)", printed.getvalue())
+            self.assertIn("partial last line: 30 bytes", printed.getvalue())
+
+    def test_status_works_while_a_session_is_labelling(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            out = root / "labels.jsonl"
+            five_labels(out)
+            with tool.Store(out):
+                printed = io.StringIO()
+                tool.main(["--out", str(out), "--sample", str(five_sample(root)), "--status"], out=printed)
+                self.assertIn("5 of 7 labelled", printed.getvalue())
+
+    def test_freeze_refuses_a_file_that_needs_repair(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out, before = self.partial(Path(directory))
+            with self.assertRaises(tool.LabellingError) as caught:
+                tool.main(["--out", str(out), "--freeze"], out=io.StringIO())
+            self.assertIn("refusing to freeze", str(caught.exception))
+            self.assertEqual(out.read_bytes(), before)
+
+    def test_freeze_keeps_the_file_private(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "labels.jsonl"
+            five_labels(out)
+            tool.main(["--out", str(out), "--freeze"], out=io.StringIO())
+            self.assertEqual(stat.S_IMODE(out.stat().st_mode), 0o600)
+            self.assertFalse((Path(directory) / "labels.jsonl.tmp").exists())
+
+
+class OneSessionAtATime(unittest.TestCase):
+    def test_a_second_store_on_the_same_file_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "labels.jsonl"
+            with tool.Store(out):
+                with self.assertRaises(tool.LabellingError) as caught:
+                    tool.Store(out)
+                self.assertIn("already open in another session", str(caught.exception))
+            with tool.Store(out):
+                pass  # released when the first session closed
+
+    def test_labelling_and_freezing_are_refused_while_a_session_holds_the_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sample, out = write_sample(root), root / "labels.jsonl"
+            run(sample, out, ANSWERS["routine-code"] + "q\n")
+            before = out.read_bytes()
+            with tool.Store(out):
+                for argv in (["--sample", str(sample)], ["--freeze"]):
+                    with self.subTest(argv=argv[-1]):
+                        with self.assertRaises(tool.LabellingError) as caught:
+                            tool.main(argv + ["--out", str(out)], out=io.StringIO(), stdin=io.StringIO(ANSWERS["hard-answer"]))
+                        self.assertIn("already open in another session", str(caught.exception))
+            self.assertEqual(out.read_bytes(), before)
+
+    def test_new_label_files_are_private(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            out = root / "labels.jsonl"
+            run(write_sample(root), out, "q\n")
+            self.assertEqual(stat.S_IMODE(out.stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE((root / "labels.jsonl.lock").stat().st_mode), 0o600)
+
+
+class UndoAndTally(unittest.TestCase):
+    def test_undo_at_the_start_of_a_resumed_run_keeps_the_prompt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sample, out = write_sample(root), root / "labels.jsonl"
+            run(sample, out, ANSWERS["routine-code"] + "q\n")
+            # b before answering, then b between the two answers: neither may lose anything.
+            _, printed = run(sample, out, "b\n3\nb\n2\nq\n")
+            self.assertEqual(printed.count("Nothing to undo."), 2)
+            self.assertEqual(printed.count(PROMPTS["a-2"]), 1, "the prompt is not shown again")
+            by_id = {record["id"]: record for record in saved(out)}
+            self.assertEqual((by_id["a-2"]["difficulty"], by_id["a-2"]["deliverable"]), ("hard", False))
+            self.assertEqual(by_id["a-1"]["difficulty"], "routine", "the earlier run's label is untouched")
+
+    def test_undo_never_takes_back_a_carried_record(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sample, out = write_sample(root), root / "labels.jsonl"
+            _, printed = run(sample, out, "b\nq\n")
+            self.assertIn("Nothing to undo.", printed)
+            self.assertEqual([record["id"] for record in saved(out)], ["c-1"])
+
+    def test_the_summary_keeps_carried_labels_out_of_the_labeller_s_tally(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sample, out = write_sample(root), root / "labels.jsonl"
+            _, printed = run(sample, out, ANSWERS["routine-code"] + "q\n")
+            self.assertIn("2 of 4 labelled (2 left)", printed)
+            self.assertIn("labelled by you: 1", printed)
+            self.assertIn("difficulty: routine 1, ordinary 0, hard 0", printed)
+            self.assertIn("document deliverable: 0", printed, "the carried document is not counted as yours")
+            self.assertIn("carried self-labelled: 1", printed)
+
+
 class Sampler(unittest.TestCase):
     COLLECTION = [
         {"text": "Add a --json flag to the health command and update its tests.", "position": "first",
@@ -355,28 +590,91 @@ class Sampler(unittest.TestCase):
             self.assertNotIn("USER", build_sample.slug(project))
             self.assertNotIn("home", build_sample.slug(project))
 
-    def test_the_allocation_favours_neither_the_biggest_nor_the_smallest_project(self):
+    def test_the_spread_favours_neither_the_biggest_nor_the_smallest_project(self):
         # Roughly the real collection's shape: one dominant project and a long tail.
         sizes = {"big": 600, "middling": 150, "small": 20, "tiny": 4}
         sizes |= {f"other-{number}": 30 for number in range(6)}
-        share = build_sample.allocate(sizes, 90, cap=27)
-        self.assertEqual(sum(share.values()), 90)
+        drawn = build_sample.draw_order(skewed(sizes), seed=0, limit=90)
+        share = Counter(candidate.project for candidate in drawn)
+        self.assertEqual(len(drawn), 90)
         self.assertGreater(share["big"], share["middling"])
         self.assertGreater(share["middling"], share["tiny"])
         self.assertLess(share["big"], 90 * 600 / sum(sizes.values()), "the biggest is held back")
         self.assertGreater(share["tiny"], 90 * 4 / sum(sizes.values()), "the smallest is lifted")
-        self.assertTrue(all(number <= 27 for number in share.values()), "the cap holds")
 
-    def test_the_allocation_never_hands_out_more_slots_than_asked(self):
-        for wanted in range(1, 8):
-            with self.subTest(wanted=wanted):
-                share = build_sample.allocate({"a": 2, "b": 1, "c": 1}, wanted, cap=2)
-                self.assertEqual(sum(share.values()), min(wanted, 4))
-                self.assertTrue(all(share[project] <= 2 for project in share))
+    def test_one_project_cap_covers_firsts_and_laters_together(self):
+        # A collection where one project dominates both positions: capped
+        # separately per position it could reach well past 30% of the sample.
+        sizes = {"big": 900, "middling": 60} | {f"other-{number}": 12 for number in range(6)}
+        drawn = build_sample.draw_order(skewed(sizes), seed=0, case_firsts=10, cases=10, limit=90)
+        self.assertEqual(len(drawn), 90)
+        share = Counter(candidate.project for candidate in drawn)
+        self.assertLessEqual(max(share.values()) / len(drawn), build_sample.PROJECT_CAP_SHARE)
+        # And at every prefix, so the cap holds whatever --count is asked for.
+        running: Counter = Counter()
+        for drawn_so_far, candidate in enumerate(drawn, start=1):
+            running[candidate.project] += 1
+            self.assertLessEqual(max(running.values()), build_sample.project_cap(drawn_so_far))
 
-    def test_the_allocation_reports_a_shortfall_rather_than_overdrawing(self):
-        share = build_sample.allocate({"a": 3, "b": 3}, 10, cap=2)
-        self.assertEqual(sum(share.values()), 4, "the cap, not the request, decides")
+    def test_the_draw_stops_rather_than_overdrawing(self):
+        drawn = build_sample.draw_order(skewed({"a": 3, "b": 3}), seed=0, limit=10)
+        self.assertEqual(len(drawn), 6, "the supply, not the request, decides")
+        self.assertEqual(len({candidate.text for candidate in drawn}), 6)
+
+    def test_short_first_prompts_are_kept_and_stubs_are_not(self):
+        for text in ("fix the race in the token cache", "add ripgrep-all to my user packages"):
+            with self.subTest(text=text):
+                self.assertIsNone(build_sample.rejection({"text": text, "position": "first"}))
+        for text in ("ok", "hi", "continue", "okay continue"):
+            with self.subTest(text=text):
+                self.assertIsNotNone(build_sample.rejection({"text": text, "position": "first"}))
+        # A `later` message still needs its own context.
+        self.assertEqual(build_sample.rejection({"text": "fix the race in the token cache", "position": "later"}),
+                         "too-short")
+
+    def test_an_id_is_a_hash_of_the_prompt_not_its_place(self):
+        one = build_sample.Candidate("Fix the race in the token cache", "first", "alpha", "debug")
+        spaced = build_sample.Candidate("  Fix the race   in the token cache\n", "later", "alpha", "other")
+        self.assertEqual(one.id, spaced.id, "whitespace does not change identity")
+        self.assertRegex(one.id, r"^alpha-[0-9a-f]{12}$")
+        self.assertNotEqual(one.id, build_sample.Candidate("Fix the race in the auth cache", "first", "alpha", "debug").id)
+
+    def test_a_larger_count_is_a_superset_with_the_same_ids(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            collection, cases = grow_fixture(root)
+            small, large = root / "small.jsonl", root / "large.jsonl"
+            for path, count in ((small, "100"), (large, "120")):
+                build_sample.main(["--prompts", str(collection), "--out", str(path), "--count", count,
+                                   "--source", "synthetic", "--router-cases", str(cases)], report=io.StringIO())
+            small_records = {record.id: record for record in tool.load_sample(small)}
+            large_records = {record.id: record for record in tool.load_sample(large)}
+            self.assertEqual((len(small_records), len(large_records)), (100, 120))
+            self.assertLess(set(small_records), set(large_records))
+            for record_id, record in small_records.items():
+                self.assertEqual(large_records[record_id], record, "same id, same record")
+            small_order = [line for line in small.read_text().splitlines()]
+            large_order = [line for line in large.read_text().splitlines() if json.loads(line)["id"] in small_records]
+            self.assertEqual(small_order, large_order, "growing keeps the old records' labelling order")
+
+    def test_labels_from_the_smaller_sample_resume_against_the_grown_one(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            collection, cases = grow_fixture(root)
+            small, large, out = root / "small.jsonl", root / "large.jsonl", root / "labels.jsonl"
+            for path, count in ((small, "100"), (large, "120")):
+                build_sample.main(["--prompts", str(collection), "--out", str(path), "--count", count,
+                                   "--source", "synthetic", "--router-cases", str(cases)], report=io.StringIO())
+            run(small, out, ANSWERS["routine-code"] + ANSWERS["hard-answer"] + "q\n")
+            before = out.read_bytes()
+            self.assertEqual(len(saved(out)), 3, "the router case plus two answers")
+            printed = io.StringIO()
+            tool.main(["--out", str(out), "--sample", str(large), "--status"], out=printed)
+            self.assertIn("3 of 120 labelled (117 left)", printed.getvalue())
+            _, shown = run(large, out, ANSWERS["ordinary-document"] + "q\n")
+            self.assertIn("Resuming: 3 already labelled, 117 to go.", shown)
+            self.assertEqual(out.read_bytes()[: len(before)], before, "earlier labels survive byte for byte")
+            self.assertEqual(len(bench.load_labels(out)), 4)
 
     def test_the_sample_is_deterministic_and_labellable(self):
         with tempfile.TemporaryDirectory() as directory:

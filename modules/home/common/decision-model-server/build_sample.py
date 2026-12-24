@@ -3,8 +3,10 @@
 
 Reads the cleaned collection (`harvest.py`'s output, kept outside this
 repository under `~/.local/share/model-router/prompts/`) and writes a sample for
-`label_prompts.py`. Deterministic: the same collection, count and seed give the
-same sample, so the set can be grown later without reshuffling what is already
+`label_prompts.py`. Deterministic: the same collection and seed give one fixed
+draw order, and `--count N` takes its first N. A larger count with the same seed
+is therefore a superset of a smaller one, and every id is a hash of the prompt
+text rather than a position, so growing the sample keeps every id already
 labelled.
 
     python3 build_sample.py --prompts prompts.clean.jsonl --out sample.jsonl \
@@ -18,9 +20,10 @@ at all without the conversation before them. Labelling those produces noise, not
 data, so they are dropped.
 
 **A spread.** Prompts are grouped by project and by a crude guess at the kind of
-work, and the sample is drawn round-robin across those groups, capped per
-project. The kind-of-work guess is a keyword heuristic used only to spread the
-draw: it is never written to the sample and never influences a label.
+work, and the draw takes turns across those groups, with one per-project cap
+shared by `first` and `later` prompts. The kind-of-work guess is a keyword
+heuristic used only to spread the draw: it is never written to the sample and
+never influences a label.
 
 `first` prompts are the majority, because the router only classifies first
 prompts today.
@@ -32,7 +35,9 @@ arguments.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import random
 import re
 import sys
@@ -43,10 +48,18 @@ from typing import Sequence, TextIO
 
 import benchmark_runner as bench
 
-# A `first` prompt stands on its own, so a short one can still be labellable
-# ("add ripgrep-all to my user packages"). A `later` one is read without the
+# A `first` prompt stands on its own, so a short one can still be labellable,
+# and some of the hardest tasks are the shortest ("fix the race in the token
+# cache", 31 characters). The floor only drops stubs; the continuation stop-list
+# below catches the rest of the noise. A `later` one is read without the
 # conversation before it, so it needs enough of its own context to judge.
-MIN_CHARS = {"first": 40, "later": 60}
+MIN_CHARS = {"first": 12, "later": 60}
+
+# The old `first` floor, kept only to report how many shorter prompts get in now.
+SHORT_FIRST = 40
+
+# Hex digits of the prompt's sha256 kept in its id.
+ID_HEX = 12
 
 # Whole-message continuations and acknowledgements. Matched against the entire
 # message, so a prompt that merely starts with "yes" and then asks for something
@@ -64,8 +77,10 @@ CONTINUATION = re.compile(
 
 # The share of the sample `first` prompts must reach, counting the router cases.
 FIRST_SHARE = 0.6
-# No single project may take more than this share of the drawn prompts, so
-# nix-config (half the collection) cannot crowd everything else out.
+# No single project may take more than this share of the drawn prompts, `first`
+# and `later` together, so nix-config (half the collection) cannot crowd
+# everything else out. Held at every prefix of the draw order, so it holds for
+# any --count.
 PROJECT_CAP_SHARE = 0.3
 
 # Why a prompt was dropped, in the order the reasons are tried, so each drop is
@@ -104,6 +119,16 @@ class Candidate:
     position: str
     project: str
     kind: str
+
+    @property
+    def id(self) -> str:
+        """Stable at any --count: the project and a hash of the prompt, never a position."""
+        return f"{self.project}-{hashlib.sha256(normalise(self.text).encode('utf-8')).hexdigest()[:ID_HEX]}"
+
+
+def normalise(text: str) -> str:
+    """The prompt as identity sees it: outer and repeated whitespace do not count."""
+    return " ".join(text.split())
 
 
 def slug(project: str) -> str:
@@ -167,86 +192,112 @@ def read_collection(path: Path) -> tuple[list[Candidate], Counter]:
             dropped[reason] += 1
             continue
         text = row["text"].strip()
-        if text in seen:
+        key = normalise(text)
+        if key in seen:
             dropped["duplicate"] += 1
             continue
-        seen.add(text)
+        seen.add(key)
         kept.append(Candidate(text=text, position=row["position"], project=slug(row["project"]), kind=kind_of(text)))
     if not kept:
         raise SampleError(f"{path.name}: nothing survived the filter")
     return kept, dropped
 
 
-def allocate(sizes: dict[str, int], wanted: int, cap: int) -> dict[str, int]:
-    """Split `wanted` slots between projects, by the square root of their size.
-
-    Proportional allocation would hand nix-config (two fifths of the collection)
-    two fifths of the sample and leave the smaller projects with nothing; equal
-    shares would make a project with a dozen prompts as loud as one with six
-    hundred. The square root sits between the two: a project four times larger
-    gets twice the slots. A project with anything to offer gets at least one,
-    and none gets more than `cap`.
-    """
-    roots = {project: size**0.5 for project, size in sizes.items() if size}
-    if not roots:
-        return {}
-    total = sum(roots.values())
-    exact = {project: wanted * root / total for project, root in roots.items()}
-    share = {project: min(sizes[project], cap, max(1, int(value))) for project, value in exact.items()}
-    # Largest remainder first, so the project the rounding shortchanged grows first
-    # and, when the one-each floor overshoots a small `wanted`, shrinks last.
-    order = sorted(roots, key=lambda project: (-(exact[project] - int(exact[project])), project))
-    while sum(share.values()) > wanted:
-        shrinkable = next((project for project in reversed(order) if share[project] > 0), None)
-        if shrinkable is None:
-            break
-        share[shrinkable] -= 1
-    while sum(share.values()) < wanted:
-        grew = False
-        for project in order:
-            if sum(share.values()) >= wanted:
-                break
-            if share[project] < min(sizes[project], cap):
-                share[project] += 1
-                grew = True
-        if not grew:
-            break  # the cap or the supply stopped us; report the shortfall upstream
-    return {project: number for project, number in share.items() if number}
+def project_cap(drawn: int) -> int:
+    """The most prompts one project may hold once `drawn` prompts are drawn."""
+    return max(1, int(drawn * PROJECT_CAP_SHARE + 1e-9))
 
 
-def draw(candidates: Sequence[Candidate], wanted: int, seed: int, cap: int) -> list[Candidate]:
-    """Fill each project's allocation by taking turns over kinds of work.
+def queues(candidates: Sequence[Candidate], seed: int) -> dict[tuple[str, str], list[Candidate]]:
+    """Each (position, project)'s prompts in a fixed order that takes turns over kinds.
 
-    Within a project, the rarest kind goes first, so a project whose prompts are
+    Within a project the rarest kind goes first, so a project whose prompts are
     nearly all commits still contributes its one review or its one document.
+    The order depends on the collection and the seed only, never on --count.
     """
     rng = random.Random(seed)
-    by_project: dict[str, dict[str, list[Candidate]]] = defaultdict(lambda: defaultdict(list))
-    sizes: Counter = Counter()
-    for candidate in candidates:
-        by_project[candidate.project][candidate.kind].append(candidate)
-        sizes[candidate.project] += 1
-    for kinds in by_project.values():
-        for members in kinds.values():
-            rng.shuffle(members)
+    grouped: dict[tuple[str, str], dict[str, list[Candidate]]] = defaultdict(lambda: defaultdict(list))
+    # Sorted, so the shuffles below see the groups in one order whatever the file order.
+    for candidate in sorted(candidates, key=lambda c: (c.position, c.project, c.kind, c.id)):
+        grouped[(candidate.position, candidate.project)][candidate.kind].append(candidate)
+    ordered: dict[tuple[str, str], list[Candidate]] = {}
+    for key in sorted(grouped):
+        kinds = grouped[key]
+        for kind in sorted(kinds):
+            rng.shuffle(kinds[kind])
+        turn = sorted(kinds, key=lambda kind: (len(kinds[kind]), kind))
+        queue: list[Candidate] = []
+        depth = 0
+        while len(queue) < sum(len(members) for members in kinds.values()):
+            queue.extend(kinds[kind][depth] for kind in turn if depth < len(kinds[kind]))
+            depth += 1
+        ordered[key] = queue
+    return ordered
 
-    picked: list[Candidate] = []
-    for project, allowance in sorted(allocate(dict(sizes), wanted, cap).items()):
-        kinds = by_project[project]
-        order = sorted(kinds, key=lambda kind: (len(kinds[kind]), kind))
-        taken = 0
-        while taken < allowance:
-            progressed = False
-            for kind in order:
-                if taken >= allowance:
+
+def draw_order(
+    candidates: Sequence[Candidate],
+    seed: int,
+    case_firsts: int = 0,
+    cases: int = 0,
+    limit: int | None = None,
+) -> list[Candidate]:
+    """The one order prompts are drawn in; a sample of any size is a prefix of it.
+
+    Each step picks a position, then a project, then that project's next prompt:
+
+    - the position is `first` while firsts (router cases included) are under
+      FIRST_SHARE of the sample so far, `later` otherwise;
+    - the project is the one furthest behind its share, where shares follow the
+      *square root* of each project's size (the Sainte-Lague divisor rule, which
+      never takes a slot away when the sample grows). Proportional would hand the
+      largest project two fifths of the sample; equal would make a project with a
+      dozen prompts as loud as one with six hundred;
+    - no project may pass PROJECT_CAP_SHARE of the prompts drawn so far, firsts
+      and laters counted together. Only when every project with prompts left is
+      at the cap (a collection with too few projects) does the cap give way.
+
+    Every rule reads only what has been drawn so far, so the order does not
+    depend on how many prompts are wanted.
+    """
+    pools = queues(candidates, seed)
+    sizes: Counter = Counter(candidate.project for candidate in candidates)
+    taken: Counter = Counter()
+    cursor: Counter = Counter()
+    firsts = 0
+    order: list[Candidate] = []
+    total = len(candidates) if limit is None else min(limit, len(candidates))
+    while len(order) < total:
+        drawn = len(order) + 1
+        want_first = firsts + case_firsts < round(FIRST_SHARE * (drawn + cases))
+        positions = ("first", "later") if want_first else ("later", "first")
+        cap = project_cap(drawn)
+
+        def open_projects(position: str, capped: bool) -> list[str]:
+            return [
+                project for (where, project), queue in pools.items()
+                if where == position and cursor[(where, project)] < len(queue)
+                and (not capped or taken[project] < cap)
+            ]
+
+        choice = None
+        for capped in (True, False):
+            for position in positions:
+                projects = open_projects(position, capped)
+                if projects:
+                    project = min(projects, key=lambda p: ((taken[p] + 0.5) / sizes[p] ** 0.5, p))
+                    choice = (position, project)
                     break
-                if kinds[kind]:
-                    picked.append(kinds[kind].pop())
-                    taken += 1
-                    progressed = True
-            if not progressed:
+            if choice is not None:
                 break
-    return picked
+        if choice is None:
+            break
+        candidate = pools[choice][cursor[choice]]
+        cursor[choice] += 1
+        taken[choice[1]] += 1
+        firsts += choice[0] == "first"
+        order.append(candidate)
+    return order
 
 
 def load_router_cases(path: Path) -> list[dict]:
@@ -300,33 +351,39 @@ def build(
         raise SampleError(f"--count {count} leaves no room for {len(cases)} router case(s)")
 
     wanted = count - len(cases)
-    first_target = max(0, round(count * FIRST_SHARE) - sum(1 for case in cases if case["position"] == "first"))
-    first_target = min(first_target, wanted)
-    cap = max(1, round(wanted * PROJECT_CAP_SHARE))
-    firsts = draw([c for c in candidates if c.position == "first"], first_target, seed, cap)
-    laters = draw([c for c in candidates if c.position == "later"], wanted - len(firsts), seed + 1, cap)
-    drawn = firsts + laters
+    drawn = draw_order(
+        candidates,
+        seed,
+        case_firsts=sum(1 for case in cases if case["position"] == "first"),
+        cases=len(cases),
+        limit=wanted,
+    )
     if len(drawn) < wanted:
-        report.write(f"warning: only {len(drawn)} of {wanted} prompts survived the filter and the per-project cap\n")
+        report.write(f"warning: only {len(drawn)} of {wanted} prompts survived the filter\n")
 
-    width = len(str(len(drawn)))
     records = list(cases)
-    for number, candidate in enumerate(drawn, start=1):
+    for candidate in drawn:
         records.append(
             {
-                "id": f"{candidate.project}-{number:0{width}d}",
+                "id": candidate.id,
                 "prompt": candidate.text,
                 "position": candidate.position,
                 "source": source,
                 "self_labelled": False,
             }
         )
-    # One deterministic order for labelling, so projects and kinds interleave
-    # rather than arriving in blocks.
-    random.Random(seed + 2).shuffle(records)
+    ids = [record["id"] for record in records]
+    if len(set(ids)) != len(ids):
+        raise SampleError("two records share an id; rename a router case")
+    # One deterministic labelling order, so projects and kinds interleave rather
+    # than arriving in blocks. Keyed on the id, so growing the sample slots the
+    # new records in among the old ones without reordering the old ones.
+    records.sort(key=lambda record: hashlib.sha256(f"{seed}:{record['id']}".encode("utf-8")).hexdigest())
 
     out.parent.mkdir(parents=True, exist_ok=True)
-    with out.open("w", encoding="utf-8") as handle:
+    descriptor = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(descriptor, 0o600)  # prompt text: private even when the file existed
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         for record in records:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
@@ -340,6 +397,11 @@ def build(
     report.write(f"  self-labelled: {sum(1 for r in records if r['self_labelled'])}\n")
     report.write(f"  projects ({len(set(c.project for c in drawn))}): ")
     report.write(", ".join(f"{name} {number}" for name, number in Counter(c.project for c in drawn).most_common()) + "\n")
+    shares = Counter(c.project for c in drawn)
+    if drawn:
+        report.write(f"  largest project share: {max(shares.values()) / len(drawn):.0%} of drawn\n")
+    short = sum(1 for c in drawn if c.position == "first" and len(c.text) < SHORT_FIRST)
+    report.write(f"  first prompts under {SHORT_FIRST} characters: {short} drawn\n")
     report.write("  kinds (selection heuristic, not a label): ")
     report.write(", ".join(f"{name} {number}" for name, number in Counter(c.kind for c in drawn).most_common()) + "\n")
     return 0
