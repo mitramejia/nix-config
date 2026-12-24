@@ -14,7 +14,7 @@ const prompt = "synthetic fixture prompt: add a flag to the parser"
 const observation = (overrides: Partial<DecisionLog.Observation> = {}): DecisionLog.Observation => ({
   sessionID: "ses_fixture",
   text: prompt,
-  questions: [{ question: "difficulty", ms: 900 }],
+  questions: [{ question: "difficulty", index: 0 }],
   decision: RouteDecision.Routed({ ref: { providerID: "claude-agent", id: "haiku", variant: "low" } }),
   ms: 1200,
   ...overrides,
@@ -52,14 +52,17 @@ test("an entry records the prompt only as a fingerprint and a length, unless the
 
 test("percentages and a confidence are carried through when the classifier reports them, and omitted when it does not", () => {
   const context = { at: "2026-12-24T00:00:00.000Z", classifier: "vllm-sr/d3-lite", salt: "salt-a", keepText: false }
-  const reported = DecisionLog.entryOf(
-    observation({ questions: [{ question: "difficulty", ms: 900, percentages: [0.1, 0.7, 0.2], confidence: 0.7 }] }),
-    context,
-  )
-  expect(reported.questions[0]).toEqual({ question: "difficulty", ms: 900, percentages: [0.1, 0.7, 0.2], confidence: 0.7 })
+  // The shape `Classifier.Reading` produces, one reading per question asked.
+  const readings: DecisionLog.QuestionObservation[] = [
+    { question: "difficulty", index: 2, percentages: [0.1, 0.2, 0.7], confidence: 0.7 },
+    { question: "deliverable", index: 0 },
+  ]
+  const reported = DecisionLog.entryOf(observation({ questions: readings }), context)
+  expect(reported.questions).toEqual(readings)
   const plain = DecisionLog.entryOf(observation(), context)
   expect("percentages" in plain.questions[0]).toBe(false)
   expect("confidence" in plain.questions[0]).toBe(false)
+  expect(DecisionLog.entryOf(observation({ questions: [] }), context).questions).toEqual([])
 })
 
 test("writes append, and a line cut short by a crash leaves the earlier ones readable", async () => {

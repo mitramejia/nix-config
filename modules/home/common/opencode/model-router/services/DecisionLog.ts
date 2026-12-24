@@ -6,16 +6,13 @@ import { routerConfig } from "../config"
 import type { ModelRef } from "../domain"
 import { RouteDecision } from "./RouteDecision"
 
-// What one classifier question cost and how sure it was.
-//
-// `percentages` (one per option, in the order the question offered them) and `confidence` are optional
-// on purpose: today's decode keeps only the winning option, so a question records the fields the
-// classifier actually reported and omits the rest. A decode that starts reporting them fills these in
-// at one place -- `Classifier.choose`, where the observation is pushed -- and no reader changes, because
-// a reader already has to treat them as absent. `ms` is measured here and is always present in practice.
+// What the classifier reported for one question, as the log records it: a superset of `Classifier.Reading`
+// with every field but the question's name optional, so a classifier that reports less still logs. A
+// `percentages` or `confidence` the classifier did not report is absent from the line, not null, and a
+// reader must treat it as absent rather than as a zero.
 export type QuestionObservation = Readonly<{
   question: string
-  ms?: number
+  index?: number
   percentages?: readonly number[]
   confidence?: number
 }>

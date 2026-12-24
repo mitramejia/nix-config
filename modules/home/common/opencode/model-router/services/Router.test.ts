@@ -7,7 +7,7 @@ import { TestClock } from "effect/testing"
 import { routerConfig } from "../config"
 import { noRestriction, type CatalogModel, type Restriction } from "../domain"
 import * as Classifier from "./Classifier"
-import { ClassifierTimeout, type ClassifierError } from "./ClassifierError"
+import { ClassifierInvalidAnswer, ClassifierTimeout, type ClassifierError } from "./ClassifierError"
 import * as DecisionLog from "./DecisionLog"
 import * as ProviderHealth from "./ProviderHealth"
 import { RouteDecision } from "./RouteDecision"
@@ -102,6 +102,17 @@ test("a classifier error falls back to the backing model, keeping a supported ex
     .toEqual(RouteDecision.Skipped({ reason: "NoFallbackModel" }))
 })
 
+test("an answer from another classifier falls back to the model backing the alias, Sonnet when it does", async () => {
+  // The classifier service is stubbed to fail with the invalid answer a renamed or swapped classifier earns;
+  // this proves the router turns that error into a fallback onto the alias's backing model, Sonnet here.
+  // That such a reply is rejected whatever percentages or confidence it carries is covered in
+  // Classifier.test.ts, not here.
+  const cause = new ClassifierInvalidAnswer({ message: "unexpected classifier vllm-sr/other" })
+  const decision = await run(failing(cause), (router) =>
+    router.route(input({ models: tiered, backing: { "claude-agent": "sonnet" } })))
+  expect(decision).toEqual(RouteDecision.Fallback({ ref: { providerID: "claude-agent", id: "sonnet" }, cause }))
+})
+
 const unreachable: Choose = () => Effect.die("the classifier must not be asked")
 
 test("a new session whose only provider is down has nowhere to divert, so the alias's backing model is pinned", async () => {
@@ -121,11 +132,12 @@ test("a classifier failure is logged as such", async () => {
 
 test("a routed session writes one decision log line naming the model, the effort and why", async () => {
   const lines: string[] = []
-  // Mirrors the real classifier: it appends one observation per question it asked.
-  const decision = await run((_provider, _state, _available, _explicit, questions) => {
-    questions?.push({ question: "difficulty", ms: 12 })
-    return Effect.succeed({ model: "haiku", effort: "high" })
-  }, (router) =>
+  // Mirrors the real classifier: one reading per question asked, with whatever the reply carried.
+  const readings = [
+    { question: "difficulty", index: 0, percentages: [0.82, 0.12, 0.06], confidence: 0.82 },
+    { question: "deliverable", index: 1 },
+  ]
+  const decision = await run(() => Effect.succeed({ model: "haiku", effort: "high", readings }), (router) =>
     router.route(input({ sessionID: "ses_one", text: "please do the thing" })), [], noRestriction, capturing(lines))
   expect(decision).toEqual(RouteDecision.Routed({ ref: { providerID: "claude-agent", id: "haiku", variant: "high" } }))
   expect(lines).toHaveLength(1)
@@ -134,14 +146,22 @@ test("a routed session writes one decision log line naming the model, the effort
   expect(entry).toMatchObject({
     schema: 1, sessionID: "ses_one", why: "Routed",
     chosen: { providerID: "claude-agent", id: "haiku", variant: "high" },
-    questions: [{ question: "difficulty", ms: 12 }],
     prompt: { length: "please do the thing".length },
   })
+  // Every reading the classifier reported, in the order it was asked, verbatim.
+  expect(entry.questions).toEqual(readings)
   expect(entry.classifier.name).toBe(routerConfig.classifier)
   expect(Date.parse(entry.at)).not.toBeNaN()
-  // Optional until the decode reports them; a reader must accept their absence.
-  expect(entry.questions[0].percentages).toBeUndefined()
-  expect(entry.questions[0].confidence).toBeUndefined()
+  // A reading the classifier reported nothing for keeps the keys absent, not null.
+  expect("percentages" in entry.questions[1]).toBe(false)
+  expect("confidence" in entry.questions[1]).toBe(false)
+})
+
+test("a classifier that reports no readings at all still writes its line", async () => {
+  const lines: string[] = []
+  await run(() => Effect.succeed({ model: "haiku", effort: "high" }), (router) =>
+    router.route(input()), [], noRestriction, capturing(lines))
+  expect(JSON.parse(lines[0])).toMatchObject({ why: "Routed", questions: [] })
 })
 
 test("a fallback and a skip are recorded under the router's own vocabulary, with their cause", async () => {

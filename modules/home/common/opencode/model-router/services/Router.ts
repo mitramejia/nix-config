@@ -83,9 +83,9 @@ export const make = (policy: RoutingPolicy = defaultPolicy, restriction: Restric
       pool: Arr.NonEmptyReadonlyArray<Entry>,
       questions: DecisionLog.QuestionObservation[],
     ) {
-      const choice = yield* classifier.choose(
-        input.alias, input.text, Arr.map(pool, (entry) => entry.candidate), input.explicitEffort, questions,
-      )
+      const choice = yield* classifier.choose(input.alias, input.text, Arr.map(pool, (entry) => entry.candidate), input.explicitEffort)
+      // What the classifier reported goes to the decision log unread: no route branches on it.
+      questions.push(...choice.readings ?? [])
       const chosen = pool.find((entry) => entry.candidate.id === choice.model)
       if (!chosen) return yield* new ClassifierInvalidAnswer({ message: `classifier chose unknown model ${choice.model}` })
       const restricted = restrictChoice(pool, chosen, choice.effort, restriction)
